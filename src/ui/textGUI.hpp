@@ -60,6 +60,7 @@ typedef struct {
   bool allowEXE = 0; //whether to allow EXE to exit the screen
   bool OKparse = 1;  // EXE parse allowed
   bool allowF1 = 0;  //whether to allow F1 to exit the screen
+  bool allowF3 = false;
   bool editable = false;
   bool changed = false;
   // bool minimini=false; // global font setting, not implemented yet

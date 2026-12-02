@@ -1,4 +1,48 @@
 {
+  "english_command_help": {
+    "source_base_commit": "6b0ee9b1d3ba1526aa0d4bdfeea24564de134a86",
+    "editorial_baseline": "ebcbfa3c5f497ef5f278dbda4c1eee7b939be193",
+    "help_rows": 2246,
+    "registered_names": 909,
+    "registered_names_with_examples": 902,
+    "packing": "All five fields, lookup and example boundary checks passed.",
+    "examples_host_probe": {
+      "expressions_tried": 992,
+      "direct_passes": 750,
+      "remaining": "Examples requiring graphics or returning symbolic or device-specific results.",
+      "source": "Upstream Giac WebAssembly with an isolated session for each expression."
+    },
+    "compiler": "sh3eb-elf-g++ (GCC) 7.3.0",
+    "profile": "optimized",
+    "linker_regions": {
+      "rom": {
+        "used_bytes": 2046964,
+        "capacity_bytes": 2065152,
+        "remaining_bytes": 18188
+      },
+      "ram": {
+        "used_bytes": 424620,
+        "capacity_bytes": 442368,
+        "remaining_bytes": 17748
+      },
+      "r8c2": {
+        "used_bytes": 2558560,
+        "capacity_bytes": 2559996,
+        "remaining_bytes": 1436
+      }
+    },
+    "packages": {
+      "khicas50.g3a": {
+        "size_bytes": 2075640,
+        "sha256": "c6a252c8788e7473f3978fdedb5b90f79b4dafd3f0550cd686f3162d728da4fa"
+      },
+      "khicas50.ac2": {
+        "size_bytes": 2558560,
+        "sha256": "268ad9c0271185283c408a52086a3b83ff4eb386a17165023dcd6d16b26d121e"
+      }
+    },
+    "device_runtime": "pending"
+  },
   "scope": "Current menu package, SH4 build and device installation; existing mathematical checks inherited from cd769bcd879a9ffac78352f8fc3c92a95a21e3f0 without unrelated reruns.",
   "checks": {
     "objects": {

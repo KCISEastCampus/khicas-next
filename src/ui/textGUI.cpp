@@ -1069,8 +1069,8 @@ void textarea_help_insert(textArea * text, int exec) {
           b = text->pos;
         if (b > s.size())
           b = s.size();
-        s = s.substr(0, text->pos - b) +
-            s.substr(text->pos, s.size() - text->pos); //+s.substr(b,s.size()-b);
+        s.erase(text->pos - b, b);
+        text->pos -= b;
       }
       insert(text, adds.c_str(), false);
     }
@@ -1652,6 +1652,10 @@ int doTextArea(textArea * text) {
           }
         }
       }
+      break;
+    case KEY_CTRL_F3:
+      if (text->allowF3 && clipline < 0)
+        return KEY_CTRL_F3;
       break;
     case KEY_CTRL_F2:
       if (clipline < 0)

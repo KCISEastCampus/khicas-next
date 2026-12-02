@@ -59,6 +59,7 @@ extern "C" {
 #include "input_lexer.h"
 #include "rpn.h"
 #include "help.h"
+#include "help_examples.h"
 #include "ti89.h" // for _unarchive_ti
 #include "permu.h"
 #include "modpoly.h"
@@ -8625,7 +8626,7 @@ define_unary_function_ptr5(at_save_history, alias_at_save_history, &__save_histo
       }
       args = args._SYMBptr->sommet;
     }
-    string argss = args.print(contextptr);
+    string argss = args.type == _STRNG ? *args._STRNGptr : args.print(contextptr);
     // remove space at the end if required
     while (!argss.empty() && argss[argss.size() - 1] == ' ')
       argss = argss.substr(0, argss.size() - 1);
@@ -8635,9 +8636,9 @@ define_unary_function_ptr5(at_save_history, alias_at_save_history, &__save_histo
 #endif
     const char *cmdname = argss.c_str(), *howto = 0, *syntax = 0, *related = 0, *examples = 0;
     if (has_static_help(cmdname, lang, howto, syntax, examples, related)) {
-#if defined(EMCC) || defined(EMCC2)
       if (argss.size() > 2 && argss[0] == '\'' && argss[argss.size() - 1] == '\'')
         argss = argss.substr(1, argss.size() - 2);
+#if defined(EMCC) || defined(EMCC2)
       // should split related at commas, and display buttons
       // should split examples at semis, and display buttons
       string res = "<b>" + argss + "</b> : " + string(howto) + "<br>";
@@ -8651,35 +8652,34 @@ define_unary_function_ptr5(at_save_history, alias_at_save_history, &__save_histo
       return string2gen(res, false);
 #endif
 #ifdef NSPIRE
-      if (argss.size() > 2 && argss[0] == '\'' && argss[argss.size() - 1] == '\'')
-        argss = argss.substr(1, argss.size() - 2);
       COUT << howto << '\n'
-           << "Syntax: " << argss << "(" << syntax << ")" << '\n'
+           << "Syntax: " << argss << '(' << syntax << ")\n"
            << "See also: " << related << '\n';
       COUT << "Examples: " << examples << '\n';
       return 1;
 #else
-    string related_str(related);
-    for (int i = related_str.size(); i-- > 0;) {
-      if (related_str[i] == ',')
-        related_str.insert(related_str.begin() + i + 1, ' ');
-    }
-    string examples_str(examples);
-    for (int i = examples_str.size(); i-- > 0;) {
-      if (i > 0 && examples_str.substr(i - 1, 2) == ";\\")
-        examples_str.replace(i - 1, 2, "\n");
-    }
-    string helptext;
-    if (howto != NULL && strlen(howto) > 0)
-      helptext = string("Description: ") + howto + "\n";
-    if (strlen(syntax) > 0)
-      helptext += "Usage: " + string(cmdname).substr(1, strlen(cmdname) - 2) + "(" + syntax + ")\n";
-    if (related_str.size() > 0)
-      helptext += "Related: " + related_str + "\n";
-    if (examples_str.size() > 0)
-      helptext += "Examples:\n" + examples_str;
-    return string2gen(helptext, false);
-    // return string2gen(string(howto?howto:"")+'\n'+string(syntax)+'\n'+string(related)+'\n'+string(examples),false);
+      string helptext;
+      if (howto && *howto)
+        helptext = string("Description: ") + howto + '\n';
+      if (syntax && *syntax)
+        helptext += "Usage: " + argss + '(' + syntax + ")\n";
+      if (examples && *examples) {
+        helptext += "Examples:\n";
+        const char * begin;
+        while (const size_t length = next_help_example(examples, begin)) {
+          helptext.append(begin, length);
+          helptext += '\n';
+        }
+      }
+      if (related && *related) {
+        helptext += "Related: ";
+        for (; *related; ++related) {
+          helptext += *related;
+          if (*related == ',' && related[1] != ' ')
+            helptext += ' ';
+        }
+      }
+      return string2gen(helptext, false);
 #endif
     }
     return gensizeerr(gettext("No help file found"));

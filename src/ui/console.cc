@@ -2283,26 +2283,18 @@ int Console_Eval(const char * buf) {
 // back is the number of char that should be deleted before inserting
 string help_insert(const char * cmdline, int & back, bool warn) {
   back = 0;
-  int l = strlen(cmdline);
-  char buf[l + 1024];
+  const int length = strlen(cmdline);
+  char buf[length + 1024];
   strcpy(buf, cmdline);
-  bool openpar = l && buf[l - 1] == '(';
-  if (openpar) {
-    buf[l - 1] = 0;
-    --l;
-    ++back;
-  }
-  for (; l > 0; --l) {
-    if (!isalphanum(buf[l - 1]) && buf[l - 1] != '_')
-      break;
-  }
-  // cmdname in buf+l
-  const char *cmdname = buf + l, *cmdnameorig = cmdname;
-  l = strlen(cmdname);
-  int res = doCatalogMenu(buf, (char *)"Index", 0, cmdname);
-  if (!res)
+  int start = length;
+  if (start && buf[start - 1] == '(')
+    buf[--start] = 0;
+  while (start > 0 && (isalphanum(buf[start - 1]) || buf[start - 1] == '_'))
+    --start;
+  if (!doCatalogMenu(buf, (char *)"Index", 0, buf + start))
     return "";
-  return cmdname + l;
+  back = length - start;
+  return buf;
 }
 
 bool console_help_insert(bool warn = true) {

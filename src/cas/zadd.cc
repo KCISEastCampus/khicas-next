@@ -2193,13 +2193,13 @@ void sheet_cmdline(tableur & t, GIAC_CONTEXT) {
 void sheet_help_insert(tableur & t, int exec, GIAC_CONTEXT) {
   int back;
   string adds = help_insert(t.cmdline.substr(0, t.cmd_pos).c_str(), back, exec);
-  if (back >= t.cmd_pos) {
-    t.cmdline = t.cmdline.substr(0, t.cmd_pos - back) +
-                t.cmdline.substr(t.cmd_pos, t.cmdline.size() - t.cmd_pos);
+  if (adds.empty())
+    return;
+  if (back > 0 && back <= t.cmd_pos) {
+    t.cmdline.erase(t.cmd_pos - back, back);
     t.cmd_pos -= back;
   }
-  if (!adds.empty())
-    sheet_cmd(t, adds.c_str());
+  sheet_cmd(t, adds.c_str());
 }
 
 giac::gen sheet(GIAC_CONTEXT) {

@@ -32,6 +32,7 @@ extern "C" {
 #include "kdisplay.h"
 #include "input_lexer.h"
 #include "input_parser.h"
+#include "help_examples.h"
 #define STATUS_AREA_PX 24
 
 #define CAT_CATEGORY_ALL 0
@@ -908,20 +909,26 @@ string remove_accents(const string & s) {
   return r;
 }
 
-string extract_example(const string & s, int n) {
-  int l = s.size(), j = 0;
-  string res;
-  for (int i = 0; i < l; ++i) {
-    if (s[i] == ';') {
-      if (j == n)
-        break;
-      ++j;
-      continue;
-    }
-    if (j == n)
-      res += s[i];
+static string catalog_example(int index, const char * examples, int number) {
+  const char * begin;
+  for (int i = 0; i <= number; ++i) {
+    const size_t length = next_help_example(examples, begin);
+    if (!length)
+      break;
+    if (i == number)
+      return string(begin, length);
   }
-  return res;
+  if (index < 0 || index >= CAT_COMPLETE_COUNT)
+    return "";
+  const char * args = number ? completeCat[index].example2 : completeCat[index].example;
+  if (!args)
+    return "";
+  if (*args == '#')
+    return args + 1;
+  string example = insert_string(index);
+  example += args;
+  example += ')';
+  return example;
 }
 
 ustl::string longhelp(const char * s);
@@ -1024,155 +1031,90 @@ int doCatalogMenu(char * insertText, char * title, int category, const char * cm
       reset_alpha();
       return sres;
     }
-    int index = menuitems[menu.selection - 1].isfolder;
-    const char *fcmdname = menuitems[menu.selection - 1].text, *fhowto = 0, *fsyntax = 0,
-               *fexamples = 0, *frelated = 0;
-    bool stathelp = has_static_help(fcmdname, lang, fhowto, fsyntax, fexamples, frelated);
-    if (sres == KEY_CTRL_F6 && fcmdname) {
+    const MenuItem & item = menuitems[menu.selection - 1];
+    const int index = item.isfolder;
+    const bool has_entry = index >= 0 && index < CAT_COMPLETE_COUNT;
+    if (sres == KEY_CTRL_F6) {
       string url = "https://www-fourier.ujf-grenoble.fr/~parisse/giac/doc/en/cascmd_en/" +
-                   longhelp(fcmdname);
-      QRdisp(url.c_str(), "Xcas doc qrcode", fcmdname, "EXE/EXIT: OK", 0);
+                   longhelp(item.text);
+      QRdisp(url.c_str(), "Xcas doc qrcode", item.text, "EXE/EXIT: OK", 0);
+      continue;
     }
-    if (sres == KEY_CTRL_F5) {
-      char * example = index < allcmds ? completeCat[index].example : 0;
-      char * example2 = index < allcmds ? completeCat[index].example2 : 0;
-      textArea text;
-      text.editable = false;
-      text.clipline = -1;
-      text.title = (char *)"Help on command";
-      text.allowF1 = true;
-      text.python = python_compat(contextptr);
-      ustl::vector<textElement> & elem = text.elements;
-      elem = ustl::vector<textElement>(example2 ? 4 : 3);
-      elem[0].s = index < allcmds ? completeCat[index].name : menuitems[menu.selection - 1].text;
-      elem[0].color = COLOR_BLUE;
-      elem[1].newLine = 1;
-      elem[1].lineSpacing = 3;
-      ustl::string autoexample;
-      if (index < allcmds)
-        elem[1].s = completeCat[index].desc;
-      else {
-        int token = menuitems[menu.selection - 1].token;
-        elem[1].s = "Sorry, no help available...";
-        // *logptr(contextptr) << token << endl;
-        if (stathelp) {
-          elem[1].s = remove_accents(fhowto);
-          //cout << fexamples << '\n';
-          example = (char *)fexamples;
+    if (sres == KEY_CTRL_F5 || sres == KEY_CTRL_F2 || sres == KEY_CTRL_F3) {
+      const char *description = 0, *syntax = 0, *examples = 0, *related = 0;
+      if (!has_static_help(item.text, lang, description, syntax, examples, related) && has_entry) {
+        const size_t length = strcspn(item.text, "( ");
+        if (length && item.text[length]) {
+          const string name(item.text, length);
+          has_static_help(name.c_str(), lang, description, syntax, examples, related);
+        }
+      }
+      const int token = isopt ? item.token : 0;
+      const bool display_option = isopt && (token == _INT_PLOT + T_NUMBER * 256 ||
+                                            token == _INT_COLOR + T_NUMBER * 256);
+      string example[2] = {catalog_example(index, examples, 0),
+                           catalog_example(index, examples, 1)};
+      if (isopt && example[0].empty()) {
+        example[0] = item.text;
+        if (display_option)
+          example[0] = "display=" + example[0];
+      }
+      if (sres == KEY_CTRL_F5) {
+        textArea text;
+        text.clipline = -1;
+        text.title = "Help on command";
+        text.allowF1 = true;
+        text.allowF3 = true;
+        text.python = python_compat(contextptr);
+        ustl::vector<textElement> & elem = text.elements;
+        elem = ustl::vector<textElement>(2);
+        elem[0].s = has_entry ? completeCat[index].name : item.text;
+        elem[0].color = COLOR_BLUE;
+        elem[1].newLine = 1;
+        elem[1].lineSpacing = 3;
+        if (description && *description) {
+          elem[1].s = remove_accents(description);
+        } else if (has_entry) {
+          elem[1].s = completeCat[index].desc;
+        } else if (display_option) {
+          elem[1].s = "Sets the appearance of a plot or geometric object.";
+        } else if (isopt && token == _INT_SOLVER + T_NUMBER * 256) {
+          elem[1].s = "Selects the numerical method used by fsolve.";
+        } else if (isopt && token == _INT_TYPE + T_TYPE_ID * 256) {
+          elem[1].s = "Object type returned by type.";
         } else {
-          if (isopt) {
-            if (token == _INT_PLOT + T_NUMBER * 256) {
-              autoexample = "display=" + elem[0].s;
-              elem[1].s = "display option: " + autoexample;
-            }
-            if (token == _INT_COLOR + T_NUMBER * 256) {
-              autoexample = "display=" + elem[0].s;
-              elem[1].s = "color option: " + autoexample;
-            }
-            if (token == _INT_SOLVER + T_NUMBER * 256) {
-              autoexample = elem[0].s;
-              elem[1].s = "fsolve option: " + autoexample;
-            }
-            if (token == _INT_TYPE + T_TYPE_ID * 256) {
-              autoexample = elem[0].s;
-              elem[1].s = "Object type: " + autoexample;
-            }
-          }
-          if (isall) {
-            if (token == T_UNARY_OP || token == T_UNARY_OP_38)
-              elem[1].s = elem[0].s + "(args)";
-          }
+          elem[1].s = "No help available.";
         }
-      }
-      ustl::string ex("Ex. (F2): "), ex2("Ex. (F3): ");
-      elem[2].newLine = 1;
-      elem[2].lineSpacing = 3;
-      if (example) {
-        if (example[0] == '#')
-          ex += example + 1;
-        else {
-          if (index < allcmds) {
-            ex += insert_string(index);
-            ex += example;
-            ex += ")";
-          } else {
-            string allex(example);
-            ex += extract_example(allex, 0);
-            string tmp = extract_example(allex, 1);
-            if (tmp.size() > 1) {
-              elem.push_back(elem[2]);
-              //cout << tmp << '\n' ;
-              elem[3].newLine = 1;
-              elem[3].lineSpacing = 3;
-              elem[3].s = ex2 + tmp;
-            }
-          }
+        for (int i = 0; i < 2; ++i) {
+          if (example[i].empty())
+            continue;
+          textElement line;
+          line.newLine = 1;
+          line.lineSpacing = 3;
+          line.s = (isopt ? "Example: " : (i ? "F3: " : "F2: ")) + example[i];
+          elem.push_back(line);
         }
-        elem[2].s = ex;
-        if (example2) {
-          if (example2[0] == '#')
-            ex2 += example2 + 1;
-          else {
-            if (index < allcmds) {
-              ex2 += insert_string(index);
-              ex2 += example2;
-              ex2 += ")";
-            }
-          }
-          elem[3].newLine = 1;
-          elem[3].lineSpacing = 3;
-          elem[3].s = ex2;
+        sres = doTextArea(&text);
+      }
+      if (sres == KEY_CTRL_F2 || sres == KEY_CTRL_F3) {
+        if (isopt) {
+          reset_alpha();
+          strcpy(insertText, display_option ? "display=" : "");
+          strcat(insertText, item.text);
+          return 1;
         }
-      } else {
-        if (autoexample.size())
-          elem[2].s = ex + autoexample;
-        else
-          elem.pop_back();
-      }
-      sres = doTextArea(&text);
-    }
-    if (sres == KEY_CTRL_F2 || sres == KEY_CTRL_F3) {
-      reset_alpha();
-      if (isopt) {
-        int token = menuitems[menu.selection - 1].token;
-        if (token == _INT_PLOT + T_NUMBER * 256 || token == _INT_COLOR + T_NUMBER * 256)
-          strcpy(insertText, "display=");
-        else
-          *insertText = 0;
-        strcat(insertText, menuitems[menu.selection - 1].text);
-        return 1;
-      }
-      ustl::string s;
-      char * example = 0;
-      string ex;
-      if (stathelp) {
-        ex = extract_example(fexamples, sres == KEY_CTRL_F2 ? 0 : 1);
-        example = (char *)ex.c_str();
-      }
-      if (index < allcmds && completeCat[index].example) {
-        s = insert_string(index);
-        if (sres == KEY_CTRL_F2)
-          example = completeCat[index].example;
-        else
-          example = completeCat[index].example2;
-      }
-      if (example) {
-        if (example[0] == '#')
-          s = example + 1;
-        else {
-          s += example;
-          if (!stathelp)
-            s += ")";
+        const string & selected = example[sres == KEY_CTRL_F2 ? 0 : 1];
+        if (!selected.empty()) {
+          reset_alpha();
+          strcpy(insertText, selected.c_str());
+          return 1;
         }
-        strcpy(insertText, s.c_str());
-        return 1;
+        sres = KEY_CTRL_F1;
       }
-      sres = KEY_CTRL_F1;
     }
     if (sres == MENU_RETURN_SELECTION || sres == KEY_CTRL_F1) {
       reset_alpha();
-      strcpy(insertText,
-             index < allcmds ? insert_string(index).c_str() : menuitems[menu.selection - 1].text);
+      strcpy(insertText, has_entry ? insert_string(index).c_str() : item.text);
       return 1;
     }
   }

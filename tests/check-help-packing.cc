@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "help_examples.h"
 namespace original {
   struct entry {
     const char *name, *howto, *syntax, *related, *examples;
@@ -48,7 +49,16 @@ int main() {
   const char *h, *s, *r, *e;
   assert(!packed::has_static_help(nullptr, 2, h, s, r, e));
   assert(!packed::has_static_help("zzzz_missing_command", 2, h, s, r, e));
-  std::printf(
-      "PASS: %u help entries, all five fields byte-identical; quoted, missing and null lookups\n",
-      count);
+
+  const char * input = "  ; f(t):={local y; y:=t^2; return y;};\\ print(\"a\\\";b\");; f(3)  ;";
+  const char * start = nullptr;
+  for (const char * expected : {"f(t):={local y; y:=t^2; return y;}", "print(\"a\\\";b\")", "f(3)"}) {
+    const size_t length = next_help_example(input, start);
+    assert(std::string(start, length) == expected);
+  }
+  assert(next_help_example(input, start) == 0);
+  input = nullptr;
+  assert(next_help_example(input, start) == 0);
+  std::printf("PASS: %u help entries, exact packing, lookup and complete example boundaries\n",
+              count);
 }
