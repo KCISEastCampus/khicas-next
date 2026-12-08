@@ -16,14 +16,15 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      TOOLS_DIR: ${{ runner.temp }}/cas50-toolchain
-      DOWNLOAD_DIR: ${{ runner.temp }}/cas50-downloads
-
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: Set toolchain paths
+        run: |
+          printf 'TOOLS_DIR=%s/cas50-toolchain\nDOWNLOAD_DIR=%s/cas50-downloads\n' \
+            "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Cache toolchain downloads
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
