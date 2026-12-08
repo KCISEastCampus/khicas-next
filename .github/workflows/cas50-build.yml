@@ -1,0 +1,64 @@
+name: Build Cas50
+
+on:
+  push:
+    branches: [main, ci-cas50-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cas50-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TOOLS_DIR: ${{ runner.temp }}/cas50-toolchain
+      DOWNLOAD_DIR: ${{ runner.temp }}/cas50-downloads
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Cache toolchain downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.DOWNLOAD_DIR }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cas50-${{ hashFiles('tools/setup-cas50-toolchain.sh') }}
+
+      - name: Prepare SH4 toolchain and G3A packager
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpng-dev zlib1g-dev libgmp10
+          bash tools/setup-cas50-toolchain.sh
+
+      - name: Build current commit
+        run: |
+          set -o pipefail
+          python3 tools/build.py optimized 2>&1 | tee "$RUNNER_TEMP/cas50-build.log"
+
+      - name: Collect install files and verify provenance
+        run: |
+          test -s .build/optimized/khicas50.g3a
+          test -s .build/optimized/khicas50.ac2
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p dist/ci
+          cp .build/optimized/khicas50.g3a .build/optimized/khicas50.ac2 dist/ci/
+          cp "$RUNNER_TEMP/cas50-build.log" dist/ci/build.log
+          printf '%s\n' "$GITHUB_SHA" > dist/ci/COMMIT.txt
+          cd dist/ci
+          sha256sum khicas50.g3a khicas50.ac2 > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Upload the matched Cas50 pair
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cas50-${{ github.sha }}
+          path: dist/ci/
+          if-no-files-found: error
+          retention-days: 30

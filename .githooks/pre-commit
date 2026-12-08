@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 if [ "$(git config --bool commit.gpgsign || true)" != true ]; then
-  echo 'Commit rejected: enable commit.gpgsign and use the configured OpenPGP key.' >&2
+  echo 'Commit rejected: enable commit.gpgsign and use the configured 1Password SSH key.' >&2
   exit 1
 fi
-if [ "$(git config gpg.format || echo openpgp)" != openpgp ]; then
-  echo 'Commit rejected: this repository requires OpenPGP signatures.' >&2
+if [ "$(git config --get gpg.format || true)" != ssh ]; then
+  echo 'Commit rejected: set gpg.format to ssh for 1Password signing.' >&2
   exit 1
 fi
 git diff --cached --check

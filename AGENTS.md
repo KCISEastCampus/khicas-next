@@ -52,7 +52,7 @@
 
 ## Git、checkpoint 与设备
 
-- 所有新提交和 checkpoint 标签使用用户配置的 **OpenPGP** 签名；禁止关闭签名或无签名重试。使用 `.githooks/`，推送/PR 前验证待发布提交和标签。
+- 使用 1Password 的 SSH 密钥签署新提交和 checkpoint 标签。启用 `.githooks/`，推送前用 `tools/check-signatures.py` 验证待发布的提交和标签。
 - checkpoint 包含必要代码、测试、当前通过/失败与资源状态；完成 `git diff --check`、相关回归、签名检查及适用的交叉构建后再提交。未完成验收不能标为 final。
 - `dist/`、`.build/`、本地缓存和编辑器临时文件必须忽略；恢复引用不推送。
 - 安装先确认 CASIO 设备及包的来源、尺寸和哈希，不触碰其他磁盘；完成写入校验并安全关闭存储连接。屏幕提示“不要拔下 USB”时不要直接拔线。
