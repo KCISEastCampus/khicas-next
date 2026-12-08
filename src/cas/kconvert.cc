@@ -1,5 +1,6 @@
 // KhiCAS equation conversions. GPL-2.0-or-later, like the Giac engine.
 #include "giacPCH.h"
+#include "kconvert.h"
 #include "usual.h"
 #include "subst.h"
 #include "solve.h"

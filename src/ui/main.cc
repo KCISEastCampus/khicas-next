@@ -47,9 +47,9 @@ using namespace giac;
 int esc_flag = 0;
 int pythonjs_stack_size = 32 * 1024, pythonjs_heap_size = 256 * 1024;
 char * pythonjs_static_heap = 0;
-int select_item(const char ** ptr, const char * title, bool askfor1) {
+int select_item(const char * const * ptr, const char * title, bool askfor1) {
   int nitems = 0;
-  for (const char ** p = ptr; *p; ++p)
+  for (const char * const * p = ptr; *p; ++p)
     ++nitems;
   if (nitems == 0 || nitems >= 256)
     return -1;
@@ -1090,6 +1090,8 @@ int in_ckgetkey(int * keyptr, int waitforkey, const char * menu, const char * sh
       return 1;
     }
     if (ret == 2 /* timeout */) {
+      // GetKey must inherit any modifier still pending when the wait times out.
+      casiostatus(nullptr, nullptr, nullptr, menucolorbg);
       MENU_save();
       //printf("timeout shutdown \n");
 #if 1
@@ -1789,11 +1791,11 @@ int main1() {
 #endif
   //gen dbgg=123; const char * dbgptr=dbgg.dbgprint();  confirm(dbgptr,"");
   //micropy_ck_eval("");
-  // confirm("main","3");
-  Console_Disp();
-  //ck_getkey(&key);
-  // disable Catalog function throughout the add-in, as we don't know how to make use of it:
+  // The Casio system catalog is disabled while the add-in handles keys.
   Bkey_SetAllFlags(0x80);
+  if (starts_in_natural_mode())
+    natural_mode();
+  Console_Disp();
   unsigned char * expr = 0;
   while (1) {
     if ((expr = Console_GetLine()) == NULL)
@@ -1854,13 +1856,17 @@ bool ispnt(const gen & g) {
   return ispnt(g._VECTptr->back());
 }
 
-static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
-                                  const giac::gen * raw_result);
+static giac::gen eqw_presentation(const giac::gen & ge, bool editable, const giac::gen * raw_result,
+                                  const char * cell_title = nullptr);
 giac::gen eqw(const giac::gen & ge, bool editable) {
   return eqw_presentation(ge, editable, 0);
 }
-static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
-                                  const giac::gen * raw_result) {
+giac::gen edit_matrix_cells(const giac::gen & matrix, const char * title) {
+  return eqw_presentation(matrix, true, nullptr, title);
+}
+
+static giac::gen eqw_presentation(const giac::gen & ge, bool editable, const giac::gen * raw_result,
+                                  const char * cell_title) {
   bool edited = false;
 #ifdef CURSOR
   Cursor_SetFlashOff();
@@ -1894,7 +1900,7 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
         if (big)
           dy = eqdata.y + eqdata.dy + 32;
         col = 0;
-        line = giacmin(4, nlines / 2);
+        line = cell_title ? 0 : giacmin(4, nlines / 2);
         listormat = 2;
       }
     }
@@ -1908,14 +1914,18 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
   for (;;) {
 #if 1
     if (firstrun == 2) {
-      DefineStatusMessage(
-          (char *)(lang ? "EXE: quitte, resultat dans last" : "EXE: quit, result stored in last"),
-          1, 0, 0);
+      DefineStatusMessage((char *)(cell_title ? cell_title
+                                   : lang     ? "EXE: quitte, resultat dans last"
+                                              : "EXE: quit, result stored in last"),
+                          1, 0, 0);
       //EnableStatusArea(2);
       DisplayStatusArea();
       firstrun = 1;
-    } else
+    } else if (cell_title) {
+      DefineStatusMessage((char *)cell_title, 1, 0, 0);
+    } else {
       set_xcas_status();
+    }
 #else
     DefineStatusMessage((char *)"+-: zoom, pad: move, EXIT: quit", 1, 0, 0);
     //EnableStatusArea(2);
@@ -1957,6 +1967,38 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
     int key;
     in_ckgetkey(&key, 1, menu.c_str(), shiftmenu.c_str(), alphamenu.c_str(), eqwcolorbg);
     bool alph = oldalphastate; //keyflag==4||keyflag==0x84||keyflag==8||keyflag==0x88;
+    if (cell_title) {
+      if (key == KEY_CTRL_EXIT || key == KEY_CTRL_AC)
+        return undef;
+      if (key == KEY_CTRL_EXE) {
+        const vecteur & rows = *geq._VECTptr;
+        bool complete = true;
+        for (unsigned i = 0; i < rows.size(); ++i) {
+          const vecteur & cells = *rows[i]._VECTptr;
+          for (unsigned j = 0; j < cells.size(); ++j) {
+            if (cells[j].type == _STRNG) {
+              complete = false;
+              break;
+            }
+          }
+        }
+        if (complete)
+          return geq;
+        confirm("Fill every cell", "Enter 0 for a zero element");
+        continue;
+      }
+      if (key == KEY_CHAR_MINUS)
+        key = KEY_CHAR_PMINUS;
+      if (key == KEY_CTRL_F3) {
+        keyflag = 0;
+        alph = false;
+      } else if (key != KEY_CTRL_LEFT && key != KEY_CTRL_RIGHT && key != KEY_CTRL_UP &&
+                 key != KEY_CTRL_DOWN && key != KEY_SHIFT_LEFT && key != KEY_SHIFT_RIGHT &&
+                 key != KEY_CTRL_PAGEUP && key != KEY_CTRL_PAGEDOWN && key != KEY_CHAR_PMINUS &&
+                 key != KEY_CHAR_PI && !(key > 0 && key < 128 && (isalnum(key) || key == '.'))) {
+        continue;
+      }
+    }
     if (raw_result) {
       // Labels belong to the view only. EXE, copying and storing must never
       // evaluate x(t) or replace usable parameter pairs with equalities.
@@ -2290,14 +2332,20 @@ static giac::gen eqw_presentation(const giac::gen & ge, bool editable,
         msg += print_INT_(line + 1);
         msg += " Col ";
         msg += print_INT_(col + 1);
-        if (inputline(msg.c_str(), 0, s, false) == KEY_CTRL_EXE) {
+        if (cell_title && ins && value.type == _EQW && value._EQWptr->g.type == _STRNG)
+          s.clear();
+        if (inputline(msg.c_str(), nullptr, s, false) == KEY_CTRL_EXE) {
           value = gen(s, contextptr);
+          if (cell_title && (is_undef(value) || value.type == _STRNG || value.type == _VECT)) {
+            confirm("Enter one expression for this cell", "Use EXE to accept the entry");
+            continue;
+          }
           if (col < 0)
             (*geq._VECTptr)[line] = value;
           else
             (*((*geq._VECTptr)[line]._VECTptr))[col] = value;
           redo = 2;
-          key = KEY_SHIFT_RIGHT;
+          key = cell_title ? KEY_CTRL_RIGHT : KEY_SHIFT_RIGHT;
         } else
           continue;
       } else {
@@ -2699,10 +2747,14 @@ bool textedit(char * s, int bufsize, const giac::context * contextptr) {
   return textedit(s, bufsize, false, contextptr);
 }
 
-void do_run(const char * s, gen & g, gen & ge) {
+static void reset_cas_interrupt() {
   esc_flag = 0;
   ctrl_c = false;
   kbd_interrupted = interrupted = false;
+}
+
+void do_run(const char * s, gen & g, gen & ge) {
+  reset_cas_interrupt();
   if (!contextptr)
     contextptr = new giac::context;
   int S = strlen(s);
@@ -2720,17 +2772,21 @@ void do_run(const char * s, gen & g, gen & ge) {
     }
   }
   g = gen(buf, contextptr);
-  //Console_Output(g.print(contextptr).c_str()); return ;
+  evaluate_cas(g, ge);
+}
+
+void evaluate_cas(const gen & input, gen & result) {
+  reset_cas_interrupt();
   giac::freeze = false;
   execution_in_progress = 1;
   giac::set_abort();
-  ge = eval(equaltosto(g, contextptr), 1, contextptr);
+  result = eval(equaltosto(input, contextptr), 1, contextptr);
   giac::clear_abort();
   execution_in_progress = 0;
   if (esc_flag || ctrl_c) {
     while (confirm("Interrupted", "F1/F6: ok", true) == -1)
       ; // insure ON has been removed from keyboard buffer
-    ge = string2gen("Interrupted", false);
+    result = string2gen("Interrupted", false);
   }
   // memory full?
   if (get_free_memory() < 48 * 1024) {
@@ -2752,10 +2808,7 @@ void do_run(const char * s, gen & g, gen & ge) {
     SetQuitHandler(0);
     confirm(lang ? "Sauvegarde automatique désactivée" : "Auto-save disabled", lang ? "" : "");
   }
-  //Console_Output("Done"); return ;
-  esc_flag = 0;
-  ctrl_c = false;
-  kbd_interrupted = interrupted = false;
+  reset_cas_interrupt();
 }
 
 void displaylogo() {
@@ -3340,6 +3393,20 @@ ustl::string last_ans() {
   return "";
 }
 
+void remember_cas_result(const gen & input, const gen & result) {
+  if (taille(input, GIAC_HISTORY_MAX_TAILLE) >= GIAC_HISTORY_MAX_TAILLE ||
+      taille(result, GIAC_HISTORY_MAX_TAILLE) >= GIAC_HISTORY_MAX_TAILLE)
+    return;
+  vecteur & inputs = history_in(contextptr);
+  vecteur & results = history_out(contextptr);
+  if (inputs.size() > GIAC_HISTORY_SIZE)
+    inputs.erase(inputs.begin());
+  inputs.push_back(input);
+  if (results.size() > GIAC_HISTORY_SIZE)
+    results.erase(results.begin());
+  results.push_back(result);
+}
+
 void run(const char * s, int do_logo_graph_eqw) {
   if (strlen(s) >= 2 && (s[0] == '#' || (s[0] == '/' && (s[1] == '/' || s[1] == '*'))))
     return;
@@ -3412,27 +3479,13 @@ void run(const char * s, int do_logo_graph_eqw) {
   if (xcas_python_eval == -1)
     return;
 #endif
-  // process_freeze();
-  int t = giac::taille(g, GIAC_HISTORY_MAX_TAILLE);
-  int te = giac::taille(ge, GIAC_HISTORY_MAX_TAILLE);
-  bool do_tex = false;
-  if (t < GIAC_HISTORY_MAX_TAILLE && te < GIAC_HISTORY_MAX_TAILLE) {
-    giac::vecteur & vin = history_in(contextptr);
-    giac::vecteur & vout = history_out(contextptr);
-    if (vin.size() > GIAC_HISTORY_SIZE)
-      vin.erase(vin.begin());
-    vin.push_back(g);
-    if (vout.size() > GIAC_HISTORY_SIZE)
-      vout.erase(vout.begin());
-    vout.push_back(ge);
-  }
+  remember_cas_result(g, ge);
   check_do_graph(ge, g, do_logo_graph_eqw, contextptr);
   string s_;
   if (ge.type == giac::_STRNG)
     s_ = '"' + *ge._STRNGptr + '"';
   else {
-    te = giac::taille(ge, 256);
-    if (te >= 256)
+    if (giac::taille(ge, 256) >= 256)
       s_ = "Object too large";
     else {
       if (ge.is_symb_of_sommet(giac::at_pnt) ||

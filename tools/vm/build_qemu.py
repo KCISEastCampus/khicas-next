@@ -19,7 +19,7 @@ QEMU_URL = "https://github.com/qemu/qemu.git"
 def overlay_digest():
     digest = hashlib.sha256()
     for path in sorted(OVERLAY.iterdir()):
-        if path.suffix in (".c", ".h"):
+        if path.suffix in (".c", ".h", ".patch"):
             digest.update(path.name.encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()
 
@@ -66,6 +66,15 @@ def main():
         parser.error(
             f"QEMU source revision mismatch: expected {QEMU_COMMIT}, got {commit}"
         )
+    for patch in sorted(OVERLAY.glob("*.patch")):
+        command = ["git", "-C", str(source), "apply"]
+        applied = subprocess.run(
+            command + ["--reverse", "--check", str(patch)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if applied.returncode:
+            run(command + [str(patch)])
     for path in OVERLAY.iterdir():
         if path.suffix in (".c", ".h"):
             target = source / "hw/sh4" / path.name

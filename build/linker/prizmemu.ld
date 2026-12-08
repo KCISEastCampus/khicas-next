@@ -157,6 +157,7 @@ SECTIONS
 		yintg.o(.text.*integrate_real_root*)
 		yintg.o(.text.*integrate_residue_kernel*)
 		yintg.o(.text.*integrate_real_definite*)
+		natural_mode.o(.text.*draw_math* .text.*draw_history*)
 		z*.o(.text)
 		z*.o(.text.*)
 		z*.o(.rodata)

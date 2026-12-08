@@ -1,0 +1,99 @@
+# Append to a VM CLI --script launch sequence that reaches a blank Natural
+# draft with X,Theta,T set to x, or paste into an open VM CLI at that screen.
+# Inspect the captures in the CLI's working directory using the expectations below.
+
+# 1/(1+1/2) = 2/3. S/D shows a decimal and then returns to the exact fraction.
+key 1
+key FRAC
+key 1
+key +
+key FRAC
+key 1
+key RIGHT
+key 2
+screen natural-core-fraction-input.ppm
+key EXE
+screen natural-core-fraction-exact.ppm
+key SD
+screen natural-core-fraction-decimal.ppm
+key SD
+screen natural-core-fraction-exact-again.ppm
+
+# The denominator is required. Repair the draft to 3/4 and evaluate it.
+key AC
+key FRAC
+key 1
+key EXE
+screen natural-core-missing-denominator.ppm
+key DEL
+key 3
+key DOWN
+key 4
+key EXE
+screen natural-core-repaired-fraction.ppm
+
+# (2+1)^3 = 27; SHIFT then x² enters the square-root template.
+key AC
+key (
+key 2
+key +
+key 1
+key )
+key ^
+key 3
+screen natural-core-power-input.ppm
+key EXE
+screen natural-core-power-result.ppm
+
+# Re-enter the base after inserting the square. Show (2+3)^2 while editing,
+# and evaluate to 25. The display parentheses do not add editable tokens.
+key AC
+key 2
+key SQUARE
+key LEFT
+key LEFT
+key LEFT
+key +
+key 3
+screen natural-core-compound-power-input.ppm
+key EXE
+screen natural-core-compound-power-result.ppm
+
+key AC
+key SHIFT 0.12 0.4
+key SQUARE
+key 2
+screen natural-core-root-input.ppm
+key EXE
+screen natural-core-root-result.ppm
+
+# Integrate x² with respect to x, then repeat with limits 0 and 1.
+# Expected exact results are x³/3 and 1/3, respectively.
+key AC
+key F4
+key 4
+key X
+key SQUARE
+key RIGHT
+key X
+screen natural-core-antiderivative-input.ppm
+key EXE
+screen natural-core-antiderivative-result.ppm
+key AC
+key F4
+key 5
+key X
+key SQUARE
+key RIGHT
+key X
+key RIGHT
+key 0
+key RIGHT
+key 1
+screen natural-core-integral-input.ppm
+key EXE 0.12 1.4
+screen natural-core-integral-result.ppm
+
+# EXIT returns to the Classic parent menu or console.
+key EXIT
+screen natural-core-classic-return.ppm

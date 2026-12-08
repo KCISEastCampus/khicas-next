@@ -986,6 +986,27 @@ namespace xcas {
       res.push_back(eqwdata(vv.dx + vv.x + lrp, h, 0, y, a, u, 0));
       return gen(res, _SEQ__VECT);
     }
+    if ((u == at_NTHROOT || u == at_logb) && arg.type == _VECT && arg._VECTptr->size() == 2) {
+      const bool radical = u == at_NTHROOT;
+      const vecteur & args = *arg._VECTptr;
+      attributs smaller(a);
+      if (smaller.fontsize >= 16)
+        smaller.fontsize -= 2;
+      gen index = Equation_compute_size(args[radical ? 0 : 1], smaller, windowhsize, contextptr);
+      const eqwdata index_box = Equation_total_size(index);
+      gen body = Equation_compute_size(args[radical ? 1 : 0], a, windowhsize, contextptr);
+      const eqwdata body_box = Equation_total_size(body);
+      const int prefix = radical ? 0 : int(text_width(a.fontsize, "log"));
+      const int index_y = radical ? body_box.y + body_box.dy - index_box.dy + 4 : -a.fontsize / 3;
+      const int body_x = prefix + index_box.dx + (radical ? a.fontsize : llp);
+      Equation_translate(index, prefix - index_box.x, index_y - index_box.y);
+      Equation_translate(body, body_x - body_box.x, 0);
+      Equation_vertical_adjust(index_box.dy, index_y, h, y);
+      Equation_vertical_adjust(body_box.dy + (radical ? 4 : 0), body_box.y, h, y);
+      gen box = eqwdata(body_x + body_box.dx + (radical ? 0 : lrp), h, 0, y, a, u, 0);
+      return gen(radical ? makevecteur(index, body, box) : makevecteur(body, index, box),
+                 _SEQ__VECT);
+    }
     if (u == at_pow) {
       // first arg not translated
       gen varg = Equation_compute_size(arg._VECTptr->front(), a, windowhsize, contextptr);
@@ -1620,24 +1641,34 @@ namespace xcas {
         }
         return;
       }
-      if (u == at_sqrt) {
-        y0 = 1 + y - w.y;
-        int h = w.dy;
-        if (x0 < rightx) {
-          draw_line(eqx + x0 + 2, eqy + y0 - h / 2, eqx + x0 + fontsize / 2, eqy + y0 - 1,
-                    draw_line_color);
-          draw_line(eqx + x0 + fontsize / 2, eqy + y0 - 1, eqx + x0 + fontsize, eqy + y0 - h + 3,
-                    draw_line_color);
-          draw_line(eqx + x0 + fontsize, eqy + y0 - h + 3, eqx + x0 + w.dx - 1, eqy + y0 - h + 3,
-                    draw_line_color);
-          ++y0;
-          draw_line(eqx + x0 + 2, eqy + y0 - h / 2, eqx + x0 + fontsize / 2, eqy + y0 - 1,
-                    draw_line_color);
-          draw_line(eqx + x0 + fontsize / 2, eqy + y0 - 1, eqx + x0 + fontsize, eqy + y0 - h + 3,
-                    draw_line_color);
-          draw_line(eqx + x0 + fontsize, eqy + y0 - h + 3, eqx + x0 + w.dx - 1, eqy + y0 - h + 3,
-                    draw_line_color);
+      if (u == at_sqrt || (u == at_NTHROOT && v.size() == 3)) {
+        int h = w.dy, bottom = w.y;
+        const int end = x0 + w.dx - 1;
+        if (u == at_NTHROOT) {
+          const eqwdata body = Equation_total_size(v[1]);
+          x0 = body.x - fontsize;
+          h = body.dy + 4;
+          bottom = body.y;
         }
+        y0 = 1 + y - bottom;
+        if (x0 < rightx) {
+          for (int i = 0; i < 2; ++i, ++y0) {
+            draw_line(eqx + x0 + 2, eqy + y0 - h / 2, eqx + x0 + fontsize / 2, eqy + y0 - 1,
+                      draw_line_color);
+            draw_line(eqx + x0 + fontsize / 2, eqy + y0 - 1, eqx + x0 + fontsize, eqy + y0 - h + 3,
+                      draw_line_color);
+            draw_line(eqx + x0 + fontsize, eqy + y0 - h + 3, eqx + end, eqy + y0 - h + 3,
+                      draw_line_color);
+          }
+        }
+        return;
+      }
+      if (u == at_logb && v.size() == 3) {
+        const eqwdata body = Equation_total_size(v.front());
+        const int gx = eqx - x, gy = eqy + y - body.baseline;
+        text_print(fontsize, "log", gx + w.x, gy, text_color, background, mode);
+        text_print(fontsize, "(", gx + body.x - lpsize + 1, gy, text_color, background, mode);
+        text_print(fontsize, ")", gx + body.x + body.dx, gy, text_color, background, mode);
         return;
       }
       if (u == at_factorial) {

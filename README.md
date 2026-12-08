@@ -42,6 +42,6 @@ python3 tools/check-signatures.py HEAD
 - 代码、测试和文档只维护当前有效内容，不为上一版本保留副本；能精简就精简，能删除就删除，保留核心功能、必要依赖和有效验证。历史由 Git 保存。
 - 不做无意义的 smoke test；仅在核心改动关联重点行为时执行必要、最少的测试，通过后不重复扩测。
 - 任何有歧义或模糊的要求必须先向用户确认，确认前不得执行相关操作。
-- 文档及固定名称的 bench 报告仅在提交前更新；提交和 checkpoint 标签必须使用用户的 OpenPGP 签名。
+- 文档和固定名称的 bench 报告在提交前更新。使用 1Password 的 SSH 密钥签署提交。
 
 [源码结构](docs/architecture.md) · [当前变更](docs/changelog.md) · [通过题目](docs/passed-tests.md) · [测试与缺口](docs/tests-set.md) · [上游来源](UPSTREAM.md)

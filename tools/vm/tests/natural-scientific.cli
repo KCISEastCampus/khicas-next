@@ -1,0 +1,28 @@
+# Append to a VM CLI --script launch sequence that reaches a blank Natural input,
+# or paste the commands into the VM CLI after opening Natural Mode.
+# PPM captures go in the CLI's working directory. Inspect the grouped base,
+# the caret inside the base, results 0.0004 and 0.000004 before and after
+# editing, and a plain ungrouped 3 squared.
+key 2
+key EXP
+key NEG
+key 2
+key SQUARE
+screen natural-scientific-power.ppm
+key LEFT
+key LEFT
+key LEFT
+screen natural-scientific-caret.ppm
+key EXE
+screen natural-scientific-result.ppm
+key F6
+key DEL
+key 3
+key EXE
+screen natural-scientific-edited.ppm
+key AC
+key 3
+key SQUARE
+screen natural-plain-power.ppm
+key EXE
+screen natural-plain-power-result.ppm

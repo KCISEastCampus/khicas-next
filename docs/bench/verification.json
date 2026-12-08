@@ -1,4 +1,23 @@
 {
+  "cas50_natural_mode": {
+    "status": "development snapshot",
+    "source_base_commit": "f290ecab175f9d74ab5835206ba85566cc7553c8",
+    "remaining_bytes": {"rom": 92, "r8c2": 4, "static_ram": 17748},
+    "packages_sha256": {
+      "khicas50.g3a": "26845568b88e42bfcbc283a6d4c3510535cc20bdbfe6ce9bc1fdc7fb944350f2",
+      "khicas50.ac2": "de7f8ca784f2deefc93bcf10f216223a61589708d9b18c336c39f409a4c4665b"
+    },
+    "qemu_current": {
+      "usb_changed_sectors_verified": 9088,
+      "passed": ["consecutive input rows", "older input recall", "unsubmitted draft preserved after recalculation"],
+      "known_issue": "A historic fraction row can draw its bar without the numerator and denominator."
+    },
+    "previous_candidate": {
+      "qemu": ["structured fraction, power, root and integral entry", "algebra and equation wizards", "six coordinate conversions", "matrix and vector wizards"],
+      "physical_cg50": ["SHIFT square root", "EXIT return", "Up recall and recalculation", "clearer toolbar labels"]
+    },
+    "pending": ["current worksheet display verification on physical CG50", "physical AC/ON interrupt", "first-time student trials"]
+  },
   "english_command_help": {
     "source_base_commit": "6b0ee9b1d3ba1526aa0d4bdfeea24564de134a86",
     "editorial_baseline": "ebcbfa3c5f497ef5f278dbda4c1eee7b939be193",

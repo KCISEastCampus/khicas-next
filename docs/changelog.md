@@ -1,5 +1,8 @@
 # 当前变更
 
+- `cas50-natural-mode` 提供 Natural Mode 开发快照。入口为 Classic 的 F6 → Config shift-SETUP → Natural Mode。书本式编辑和 Classic 共用 Giac、变量与会话历史。逐行界面按 EXE 后保留算式和结果并开始下一行。
+- 上一版已在实体 fx-CG50 验证 SHIFT 平方根、EXIT 返回、上键回编及菜单清晰度。当前逐行版已通过 SH4 构建和 QEMU 连续输入、历史回编及恢复草稿。QEMU 中历史分数行偶尔缺字。逐行版真机验收和学生试用待完成，首次启动默认 Classic。
+
 - 更新 CG50 英文函数帮助，覆盖设备目录的 909 个注册名称。命令目录的 F2、F3 可插入完整算例，F5 可预览同一组算例。`help("命令名")` 支持按名称查询，示例按行显示。
 
 - 增加 ESP32-S3 USB AI 桥固件、固定 ESP-IDF/QEMU 构建与 CLI/GDB 入口。双虚拟机验收覆盖普通版与 PoC 连续请求、真实固件 NAT、HTTPS 配置、NVS 重启持久化和原生结果页面；上游使用明确标注 MOCK 的本地 HTTPS 服务。AP+STA/隐藏 SSID 实机目标已交叉构建，无线电、VBUS 电路和真实云端未验收。

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Verify signed commits/tags before publishing; reject backup refs."""
+"""Verify trusted SSH signatures before publishing and reject backup refs."""
 
 import argparse
-import re
+import os
 import subprocess
 import sys
 
@@ -11,13 +11,18 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def verify(oid, kind, key):
+def verify(oid, kind):
     result = subprocess.run(
-        ["git", "verify-" + kind, "--raw", oid], capture_output=True, text=True
+        ["git", "verify-" + kind, "--raw", oid],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LC_ALL": "C"},
     )
-    fingerprints = re.findall(r"\[GNUPG:\] VALIDSIG ([0-9A-F]+)", result.stderr)
-    if result.returncode or not any(value.endswith(key) for value in fingerprints):
-        raise RuntimeError(f"{kind} {oid} lacks a valid signature from {key}")
+    output = result.stderr + result.stdout
+    if result.returncode or not any(
+        line.startswith('Good "git" signature for ') for line in output.splitlines()
+    ):
+        raise RuntimeError(f"{kind} {oid} lacks a trusted SSH signature\n{output.strip()}")
 
 
 def main():
@@ -25,13 +30,6 @@ def main():
     parser.add_argument("--pre-push", action="store_true")
     parser.add_argument("revisions", nargs="*")
     args = parser.parse_args()
-    if git("config", "--get", "gpg.format") != "openpgp":
-        raise RuntimeError("OpenPGP signatures are required")
-    key = git("config", "--get", "user.signingkey").replace(" ", "").rstrip("!").upper()
-    if not re.fullmatch(r"[0-9A-F]{16,40}", key):
-        raise RuntimeError(
-            "Configure user.signingkey with the OpenPGP key ID/fingerprint"
-        )
     commits = set()
     tags = set()
     if args.pre_push:
@@ -65,10 +63,10 @@ def main():
                     tags.add(oid)
                 commits.add(git("rev-parse", ref + "^{commit}"))
     for oid in sorted(commits):
-        verify(oid, "commit", key)
+        verify(oid, "commit")
     for oid in sorted(tags):
-        verify(oid, "tag", key)
-    print(f"PGP verified: {len(commits)} commits, {len(tags)} tags")
+        verify(oid, "tag")
+    print(f"SSH signatures verified: {len(commits)} commits, {len(tags)} tags")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ namespace giac {
   extern const unary_function_ptr * const at_ans;
   gen _list2exp(const gen & g, GIAC_CONTEXT);
   gen _seq(const gen & g, GIAC_CONTEXT);
+  extern const unary_function_ptr * const at_logb;
   gen _logb(const gen & g, GIAC_CONTEXT);
   gen _getType(const gen & g, GIAC_CONTEXT);
   gen _Define(const gen & g, GIAC_CONTEXT);

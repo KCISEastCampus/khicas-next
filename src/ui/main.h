@@ -8,7 +8,7 @@ extern "C" int inexammode;
 #ifndef MICROPY_LIB
 extern "C" {
 void casiostatus(const char * menu, const char * shiftmenu, const char * alphamenu, int color);
-int select_item(const char ** ptr, const char * title, bool askfor1 = true);
+int select_item(const char * const * ptr, const char * title, bool askfor1 = true);
 }
 #else
 extern "C" {
@@ -41,7 +41,7 @@ void c_set_pixel(int x, int y, int c);
 int c_draw_string(int x, int y, int c, int bg, const char * s, bool fake);
 int c_draw_string_small(int x, int y, int c, int bg, const char * s, bool fake);
 int c_draw_string_medium(int x, int y, int c, int bg, const char * s, bool fake);
-int select_item(const char ** ptr, const char * title, bool askfor1 = true);
+int select_item(const char * const * ptr, const char * title, bool askfor1 = true);
 // C conversion to gen from atomic data type
 unsigned long long c_double2gen(double);
 unsigned long long c_int2gen(int);
@@ -103,6 +103,7 @@ bool get_cas_memory_stats(unsigned * stats);
 extern giac::context * contextptr;
 bool eqws(char * s, bool eval); // from main.cc, s must be at least GEN_PRINT_BUFSIZE char
 giac::gen eqw(const giac::gen & ge, bool editable);
+giac::gen edit_matrix_cells(const giac::gen & matrix, const char * title);
 int run_script(const char * filename);
 void erase_script();
 void save(const char * fname); // save session
@@ -116,6 +117,10 @@ int load_script(const char * filename, ustl::string & s);
 int find_color(const char * s);
 ustl::string khicas_state();
 void do_run(const char * s, giac::gen & g, giac::gen & ge);
+void evaluate_cas(const giac::gen & input, giac::gen & result);
+void remember_cas_result(const giac::gen & input, const giac::gen & result);
+void natural_mode();
+bool starts_in_natural_mode();
 ustl::string last_ans();
 void run(const char * s, int do_logo_graph_eqw = 7);
 void save_session();

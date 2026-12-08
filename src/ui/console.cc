@@ -111,9 +111,32 @@ void set_xcas_status() {
   DisplayStatusArea();
 }
 
+static bool natural_startup_setting(int mode) {
+  static const char name[] = "\\\\fls0\\cas50.cfg";
+  unsigned short path[sizeof(name)];
+  Bfile_StrToName_ncpy(path, (const unsigned char *)name, sizeof(name));
+  int file = Bfile_OpenFile_OS(path, mode < 0 ? READ : READWRITE);
+  if (file < 0 && mode >= 0) {
+    int size = 1;
+    Bfile_CreateEntry_OS(path, CREATEMODE_FILE, &size);
+    file = Bfile_OpenFile_OS(path, READWRITE);
+  }
+  if (file < 0)
+    return false;
+  char setting = mode ? 'N' : 'C';
+  const int used =
+      mode < 0 ? Bfile_ReadFile_OS(file, &setting, 1, 0) : Bfile_WriteFile_OS(file, &setting, 1);
+  const int closed = Bfile_CloseFile_OS(file);
+  return used == 1 && closed == 0 && (mode >= 0 || setting == 'N');
+}
+
+bool starts_in_natural_mode() {
+  return !xcas_python_eval && natural_startup_setting(-1);
+}
+
 void menu_setup() {
   Menu smallmenu;
-  smallmenu.numitems = 10;
+  smallmenu.numitems = 12;
   MenuItem smallmenuitems[smallmenu.numitems];
   smallmenu.items = smallmenuitems;
   smallmenu.height = 8;
@@ -132,7 +155,9 @@ void menu_setup() {
   smallmenuitems[6].text = (char *)"Step/step";
   smallmenuitems[7].text = (char *)(lang ? "Raccourcis" : "Shortcuts");
   smallmenuitems[8].text = (char *)(lang ? "A propos" : "About");
-  smallmenuitems[9].text = (char *)"Quit";
+  smallmenuitems[9].text = (char *)"Natural Mode";
+  smallmenuitems[10].text = (char *)"Startup mode";
+  smallmenuitems[11].text = (char *)"Quit";
   // smallmenuitems[2].text = (char*)(isRecording ? "Stop Recording" : "Record Script");
   while (1) {
 #ifdef MICROPY_LIB
@@ -156,8 +181,23 @@ void menu_setup() {
     if (sres == MENU_RETURN_EXIT)
       break;
     if (sres == MENU_RETURN_SELECTION) {
-      if (smallmenu.selection == 10)
+      if (smallmenu.selection == 12)
         break;
+      if (smallmenu.selection == 11) {
+        const char * modes[] = {"Classic", "Natural", nullptr};
+        const int chosen = select_item(modes, "Startup mode");
+        if (chosen >= 0 && !natural_startup_setting(chosen))
+          confirm("Unable to save startup mode", "Press EXIT to return");
+        continue;
+      }
+      if (smallmenu.selection == 10) {
+        if (xcas_python_eval) {
+          confirm("Natural Mode uses the Xcas interpreter", "Choose Xcas in Python/Xcas first");
+          continue;
+        }
+        natural_mode();
+        break;
+      }
       if (smallmenu.selection == 5) {
         double d = decimal_digits(contextptr);
         if (inputdouble(lang ? "Digits (9, 19, 28)?" : "Digits (9, 19, 28)?", d) && d == int(d) &&

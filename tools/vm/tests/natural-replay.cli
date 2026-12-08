@@ -1,0 +1,55 @@
+# Append to a VM CLI --script launch sequence that reaches a blank Natural draft,
+# or paste the commands into the VM CLI after opening Natural Mode.
+# A short result offers Up Edit. Re-enter 2+3 and change the last digit to 4.
+key 2
+key +
+key 3
+key EXE
+screen natural-replay-result.ppm
+key UP
+screen natural-replay-edit.ppm
+key DEL
+key 4
+key EXE
+screen natural-replay-recalculated.ppm
+
+# A 6x1 matrix of exact fractions needs vertical scrolling. Up stays in the
+# result view. F6 opens the draft.
+key AC
+key F1
+key 4
+key 1
+key 6
+key 1
+key 1
+key /
+key 2
+key EXE
+key 1
+key /
+key 3
+key EXE
+key 1
+key /
+key 4
+key EXE
+key 1
+key /
+key 5
+key EXE
+key 1
+key /
+key 6
+key EXE
+key 1
+key /
+key 7
+key EXE
+key EXE
+screen natural-replay-tall.ppm
+key DOWN
+screen natural-replay-tall-down.ppm
+key UP
+screen natural-replay-tall-up.ppm
+key F6
+screen natural-replay-tall-edit.ppm

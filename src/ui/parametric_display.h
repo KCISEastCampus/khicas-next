@@ -1,9 +1,8 @@
 #ifndef KHICAS_PARAMETRIC_DISPLAY_H
 #define KHICAS_PARAMETRIC_DISPLAY_H
 #include "usual.h"
+#include "kconvert.h"
 namespace giac {
-  extern const unary_function_ptr * const at_cart2param;
-  extern const unary_function_ptr * const at_polar2param;
   // Presentation only: never evaluate the labels as calls or replace CAS data.
   // Read names from the original call, including constant-coordinate branches.
   inline bool parametric_display_view(const gen & request, const gen & result, gen & view) {
