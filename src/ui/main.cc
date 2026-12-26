@@ -1023,12 +1023,17 @@ void set_menu_timer() {
   }
 }
 
-void MENU_save() {
-  if (console_changed) {
-    save("session");
-    if (strcmp(session_filename, "session") == 0)
-      console_changed = 0;
-  }
+static bool MENU_save() {
+  // Do not re-enter the save prompts if MENU is pressed during confirmation.
+  static bool saving = false;
+  if (saving)
+    return false;
+  if (!console_changed && (!edptr || !edptr->changed))
+    return true;
+  saving = true;
+  bool ok = save_session();
+  saving = false;
+  return ok;
 }
 
 int in_ckgetkey(int * keyptr, int waitforkey, const char * menu, const char * shiftmenu,
@@ -1082,44 +1087,12 @@ int in_ckgetkey(int * keyptr, int waitforkey, const char * menu, const char * sh
     // ret==0 : no key available, ret==1 key available, ret==2 timeout
     if (ret == 0)
       return -1;
-    if (!shiftstate && (col == 4 && row == 9)) {
-      MENU_save();
+    if (ret == 2 || (!shiftstate && col == 4 && row == 9)) {
+      if (!MENU_save())
+        continue;
       set_menu_timer();
       GetKey(keyptr);
-      //*keyptr=KEY_SHUTDOWN;
       return 1;
-    }
-    if (ret == 2 /* timeout */) {
-      MENU_save();
-      //printf("timeout shutdown \n");
-#if 1
-      set_menu_timer();
-      GetKey(keyptr);
-      //*keyptr=KEY_SHUTDOWN;
-      return 1;
-#endif
-#if 1
-      if (lang)
-        print_msg12("Pour relancer KhiCAS, tapez les touches", "MENU tan MENU");
-      else
-        print_msg12("To restart KhiCAS, type keys", "MENU tan MENU");
-      Bdisp_PutDisp_DD();
-      set_menu_timer();
-      GetKey(keyptr);
-      // save_session();
-      // SetQuitHandler(0);
-      // PowerOff(1);
-      for (;;) {
-        GetKey(keyptr);
-      }
-#endif
-      print_msg12("Auto shutdown", "MENU");
-      Bdisp_PutDisp_DD();
-      set_menu_timer();
-      GetKey(keyptr);
-      *keyptr = KEY_SHUTDOWN;
-      return 1;
-      // continue;
     }
     if (0 && keycode > 0) {
       *keyptr = keycode;
@@ -1169,6 +1142,8 @@ int in_ckgetkey(int * keyptr, int waitforkey, const char * menu, const char * sh
     }
     if (shiftstate && code == 35) {
       shiftstate = false;
+      if (!MENU_save())
+        continue;
       // print_msg12("Type MENU SHIFT ON to shutdown","Taper MENU SHIFT ON pour eteindre");
 #if 1
       if (lang)
@@ -1547,7 +1522,12 @@ int inexammode = 0;
 void quit_handler() {
   if (cpu_speed > 0)
     clock_set_speed(cpu_speed);
-  save_session();
+  // The OS quit callback has no veto. Offer another write before giving up.
+  while (!save_session()) {
+    if (confirm(lang ? "Sauvegarde incomplete" : "Session not saved",
+                lang ? "F1: reessayer, F6: quitter" : "F1: retry, F6: discard") != KEY_CTRL_F1)
+      break;
+  }
 }
 
 int main1() {
@@ -1809,8 +1789,7 @@ int main1() {
     }
     // should save in another file
     if (strcmp((const char *)expr, "=>") == 0 || strcmp((const char *)expr, "=>\n") == 0) {
-      save_session();
-      Console_Output((unsigned char *)"Session saved");
+      Console_Output((const unsigned char *)(save_session() ? "Session saved" : "Session not saved"));
     } else
       run((char *)expr);
     //print_mem_info();
@@ -3046,40 +3025,47 @@ string remove_path0(const string & st) {
   return st.substr(i + 1, s - i - 1);
 }
 
-void save(const char * fname) {
+static bool write_session_file(const char * fname) {
   DefineStatusMessage((char *)(lang == 1 ? "Sauvegarde en cours" : "Saving in progress"), 1, 0, 0);
   DisplayStatusArea();
   Bdisp_PutDisp_DD();
   clear_abort();
   string filename(remove_path0(remove_extension(fname)));
-  save_console_state_smem(
-      ("\\\\fls0\\" + filename + ".xw").c_str(),
-      strcmp(
-          filename,
-          "session")); // call before save_khicas_symbols_smem(), because this calls create_data_folder if necessary!
-  // save_khicas_symbols_smem(("\\\\fls0\\"+filename+".xw").c_str());
-  if (edptr)
-    check_leave(edptr);
-  DefineStatusMessage((char *)(""), 1, 0, 0);
+  bool ok = save_console_state_smem(("\\\\fls0\\" + filename + ".xw").c_str(), filename != "session");
+  DefineStatusMessage((char *)"", 1, 0, 0);
+  if (!ok)
+    report_save_error();
+  return ok;
 }
 
-void save_session() {
+bool save(const char * fname) {
+  if (!write_session_file(fname) || (edptr && check_leave(edptr) == 2))
+    return false;
+  console_changed = 0;
+  return true;
+}
+
+bool save_session() {
   if (strcmp(session_filename, "session") && console_changed) {
     ustl::string tmp(session_filename);
     tmp += lang ? " a ete modifie!" : " was modified!";
     if (confirm(tmp.c_str(), lang ? "F1: sauvegarder, F6: tant pis"
-                                  : "F1: save, F6: discard changes") == KEY_CTRL_F1) {
-      save(session_filename);
-      console_changed = 0;
-    }
+                                  : "F1: save, F6: discard changes") == KEY_CTRL_F1 &&
+        !write_session_file(session_filename))
+      return false;
   }
-  save("session");
-  // this is only called on exit, no need to reinstall the check_execution_abort timer.
-  if (edptr && edptr->changed && edptr->filename != "\\\\fls0\\session.py") {
-    if (!check_leave(edptr)) {
-      save_script("\\\\fls0\\lastprg.py", merge_area(edptr->elements));
-    }
+  if (!write_session_file("session"))
+    return false;
+  if (edptr && edptr->changed) {
+    int result = check_leave(edptr);
+    if (result == 2)
+      return false;
+    if (!result && edptr->filename != "\\\\fls0\\session.py" &&
+        !save_script("\\\\fls0\\lastprg.py", merge_area(edptr->elements)))
+      return false;
   }
+  console_changed = 0;
+  return true;
 }
 
 int restore_session(const char * fname) {
@@ -3226,10 +3212,12 @@ string khicas_state() {
   if (g.type == giac::_VECT) {
     for (int i = 0; i < g._VECTptr->size(); ++i) {
       string s((*g._VECTptr)[i].print(contextptr));
-      if (strlen(buf) + s.size() + 128 < sizeof(buf)) {
-        strcat(buf, s.c_str());
-        strcat(buf, ":;");
+      if (strlen(buf) + s.size() + 2 + 128 >= sizeof(buf)) {
+        python_compat(b, contextptr);
+        return "";
       }
+      strcat(buf, s.c_str());
+      strcat(buf, ":;");
     }
   }
   python_compat(b, contextptr);
@@ -3249,11 +3237,11 @@ string khicas_state() {
     strcat(buf, ");");
     if (xcas_sheetptr) {
       string s(print_tableur(*xcas_sheetptr, contextptr));
-      if (strlen(buf) + s.size() + 20 < sizeof(buf)) {
-        strcat(buf, "current_sheet(");
-        strcat(buf, s.c_str());
-        strcat(buf, ");");
-      }
+      if (strlen(buf) + s.size() + 20 >= sizeof(buf))
+        return "";
+      strcat(buf, "current_sheet(");
+      strcat(buf, s.c_str());
+      strcat(buf, ");");
     }
   }
   return buf;

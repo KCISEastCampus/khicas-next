@@ -606,28 +606,23 @@ int get_filename(char * filename, const char * extension) {
   ustl::string str;
   int res = inputline(lang ? "EXIT ou chaine vide: annulation" : "EXIT or empty string: cancel",
                       lang ? "Nom de fichier:" : "Filename:", str, false);
-  if (res == KEY_CTRL_EXIT || str.empty())
+  if (res == KEY_CTRL_EXIT || str.empty() || str.size() > MAX_FILENAME_SIZE - 7 - strlen(extension))
     return 0;
   strcpy(filename, "\\\\fls0\\");
   strcpy(filename + 7, str.c_str());
   int s = strlen(filename);
   if (strcmp(filename + s - 3, extension))
     strcpy(filename + s, extension);
-  // if file already exists, warn, otherwise create
+  // Only a real save should create a file.
   unsigned short pFile[MAX_FILENAME_SIZE + 1];
   Bfile_StrToName_ncpy(pFile, (const unsigned char *)filename, strlen(filename) + 1);
-  int hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-  if (hFile < 0) {
-    save_script(filename, "");
+  int hFile = Bfile_OpenFile_OS(pFile, READWRITE);
+  if (hFile < 0)
     return 1;
-    int size = 1, BCEres = Bfile_CreateEntry_OS(pFile, CREATEMODE_FILE, &size);
-    BCEres = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-    //cout << "create " << filename << " " << BCEres << endl;
-    if (BCEres < 0)
-      return 0;
-    return 1;
+  if (Bfile_CloseFile_OS(hFile) < 0) {
+    report_save_error();
+    return 0;
   }
-  Bfile_CloseFile_OS(hFile);
   if (confirm(lang ? "     Le fichier existe!" : "     File exists!",
               lang ? "F1: ecraser,           F6: annuler" : "F1:overwrite,           F6: cancel") ==
       KEY_CTRL_F1)
@@ -786,52 +781,38 @@ string replace_html5(const string & s) {
   return res;
 }
 
-void save_console_state_smem(const char * filename, bool dispqr) {
-  console_changed = 0;
-  unsigned short pFile[MAX_FILENAME_SIZE + 1];
-  Bfile_StrToName_ncpy(pFile, (const unsigned char *)filename, strlen(filename) + 1);
+bool save_console_state_smem(const char * filename, bool dispqr) {
+  if (!Line || Last_Line < 0 || Last_Line >= LINE_MAX)
+    return false;
   string state(khicas_state());
-  int statesize = state.size();
+  if (state.empty())
+    return false;
   string script;
   if (edptr)
     script = merge_area(edptr->elements);
-  int scriptsize = script.size();
-  // save format: line_size (2), start_col(2), line_type (1), readonly (1), line
-  int size = 2 * sizeof(int) + statesize + scriptsize, consolesize = 0;
+  int statesize = state.size(), scriptsize = script.size();
+
+  // Each row stores length, start column, type, read-only flag and text.
   int start_row = Last_Line - max_lines_saved;
   if (start_row < 0)
     start_row = 0;
+  size_t consolesize = sizeof(unsigned short); // final zero-length record
   for (int i = start_row; i <= Last_Line; ++i) {
-    int dl = 2 * sizeof(short) + 2 * sizeof(char) + strlen((const char *)Line[i].str);
-    consolesize += dl;
-    size += dl;
+    if (!Line[i].str)
+      return false;
+    size_t length = strlen((const char *)Line[i].str);
+    if (length > 0xffff)
+      return false;
+    consolesize += 2 * sizeof(short) + 2 * sizeof(char) + length;
   }
-  // there's no need to delete and create again, because there's no problem
-  // if there's junk at the end of the file.
-  int hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-  if (hFile < 0) {
-    // could not open file. file might not exist yet, or the data folder might not exist at all.
-    // try creating both and try opening again
-    //create_data_folder();
-    Bfile_CreateEntry_OS(pFile, CREATEMODE_FILE, &size); // Bfile_CreateFile(pFile, size);
-    hFile = Bfile_OpenFile_OS(pFile, READWRITE);         // Get handle
-    if (hFile < 0)
-      return; // if it still fails, there's nothing we can do
-  }
-  // save variables and modes
-  Bfile_WriteFile_OS(hFile, &statesize, sizeof(statesize));
-  Bfile_WriteFile_OS(hFile, state.c_str(), statesize);
-  // save script
-  Bfile_WriteFile_OS(hFile, &scriptsize, sizeof(scriptsize));
-  Bfile_WriteFile_OS(hFile, script.c_str(), scriptsize);
-  // save console state
-#if 1
-  char consolebuf[consolesize + 4];
+  char * consolebuf = (char *)malloc(consolesize);
+  if (!consolebuf)
+    return false;
   char * consoleptr = consolebuf;
   int pos = 1;
-  //string qrs=lang?"http://www-fourier.univ-grenoble-alpes.fr/~parisse/xcasfr.html#":"http://www-fourier.univ-grenoble-alpes.fr/~parisse/xcasen.html#";//"https://xcas.univ-grenoble-alpes.fr/xcasjs/#";
-  string qrs = "https://www-fourier.univ-grenoble-alpes.fr/~parisse/khicas/khicas.html#";
+  string qrs;
   if (dispqr) {
+    qrs = "https://www-fourier.univ-grenoble-alpes.fr/~parisse/khicas/khicas.html#";
     qrs += xcas_python_eval == 1 ? "micropy=" : "cas=";
     qrs += "0,0," + replace_html5(script) + '&';
   }
@@ -846,62 +827,29 @@ void save_console_state_smem(const char * filename, bool dispqr) {
     unsigned char c = cur.type;
     memcpy(consoleptr, &c, sizeof(c));
     consoleptr += sizeof(c);
-    if (c == 0) { // qrcode write input
-      string qrsadd = replace_html5((const char *)cur.str);
+    if (dispqr && c == 0) {
       int xpos = (pos % 2) * 400;
       int ypos = (pos / 2) * 400;
       ++pos;
-      if (dispqr) {
-        string spos = giac::print_INT_(xpos) + "," + giac::print_INT_(ypos) + ",";
-        qrs += xcas_python_eval == 1 ? "micropy=" : "cas=";
-        qrs += spos + qrsadd + '&';
-      }
+      qrs += xcas_python_eval == 1 ? "micropy=" : "cas=";
+      qrs += giac::print_INT_(xpos) + "," + giac::print_INT_(ypos) + ",";
+      qrs += replace_html5((const char *)cur.str) + '&';
     }
     c = true; // cur.readonly;
     memcpy(consoleptr, &c, sizeof(c));
     consoleptr += sizeof(c);
-    unsigned char buf[l + 1];
-    buf[l] = 0;
-    strcpy((char *)buf, (const char *)cur.str);
-    unsigned char *ptr = buf, *strend = ptr + l;
-    for (; ptr < strend; ++ptr) {
-      if (*ptr == 0x9c)
-        *ptr = '\n';
-    }
-    memcpy(consoleptr, buf, l);
-    consoleptr += l;
+    for (int j = 0; j < l; ++j)
+      *consoleptr++ = cur.str[j] == 0x9c ? '\n' : cur.str[j];
   }
-  char BUF[2] = {0, 0};
-  memcpy(consoleptr, BUF, sizeof(BUF));
-  consoleptr += sizeof(BUF);
-  Bfile_WriteFile_OS(hFile, consolebuf, consolesize + sizeof(BUF));
-#else
-  for (int i = start_row; i <= Last_Line; ++i) {
-    console_line & cur = Line[i];
-    unsigned short l = strlen((const char *)cur.str);
-    Bfile_WriteFile_OS(hFile, &l, sizeof(l));
-    unsigned short s = cur.start_col;
-    Bfile_WriteFile_OS(hFile, &s, sizeof(s));
-    unsigned char c = cur.type;
-    Bfile_WriteFile_OS(hFile, &c, sizeof(c));
-    c = true; // cur.readonly;
-    Bfile_WriteFile_OS(hFile, &c, sizeof(c));
-    unsigned char buf[l + 1];
-    buf[l] = 0;
-    strcpy((char *)buf, (const char *)cur.str);
-    unsigned char *ptr = buf, *strend = ptr + l;
-    for (; ptr < strend; ++ptr) {
-      if (*ptr == 0x9c)
-        *ptr = '\n';
-    }
-    Bfile_WriteFile_OS(hFile, buf, l);
-  }
-  char BUF[2] = {0, 0};
-  Bfile_WriteFile_OS(hFile, BUF, sizeof(BUF));
-#endif
-  Bfile_CloseFile_OS(hFile);
-  if (dispqr)
+  memset(consoleptr, 0, sizeof(unsigned short));
+  storage_part parts[] = {{&statesize, sizeof(statesize)}, {state.c_str(), state.size()},
+                          {&scriptsize, sizeof(scriptsize)}, {script.c_str(), script.size()},
+                          {consolebuf, consolesize}};
+  bool ok = write_storage_file(filename, parts, 5);
+  free(consolebuf);
+  if (ok && dispqr)
     QRdisp(qrs.c_str());
+  return ok;
 }
 
 int run_session(int start = 0) {
@@ -2255,10 +2203,8 @@ const char * keytostring(int key, int keyflag, bool py, const giac::context * co
     xcas::displaygraph(-1, 0, contextptr);
     return "";
   case KEY_CTRL_CAPTURE:
-    if (console_changed) {
-      save(session_filename);
+    if ((console_changed || (edptr && edptr->changed)) && save(session_filename))
       OS_InnerWait_ms(1000);
-    }
     return "";
   }
   return 0;
@@ -2641,9 +2587,8 @@ int Console_GetKey() {
             }
           }
           if (smallmenu.selection == 3) {
-            char buf[270];
-            if (get_filename(buf, ".xw")) {
-              save(buf);
+            char buf[MAX_FILENAME_SIZE + 1];
+            if (get_filename(buf, ".xw") && save(buf)) {
               string fname(remove_path0(giac::remove_extension(buf)));
               strcpy(session_filename, fname.c_str());
               if (edptr)
@@ -2654,7 +2599,7 @@ int Console_GetKey() {
           if (smallmenu.selection == 4) {
             char filename[MAX_FILENAME_SIZE + 1];
             if (fileBrowser(filename, (char *)"*.xw", (char *)"Sessions")) {
-              if (console_changed == 0 || strcmp(session_filename, "session") == 0 ||
+              if ((!console_changed && (!edptr || !edptr->changed)) ||
                   confirm(lang ? "Session courante perdue?" : "Current session will be lost",
                           lang ? "F1: annul, F6: ok" : "F1: cancel, F6: ok") == KEY_CTRL_F6) {
                 giac::clear_context(
@@ -2677,7 +2622,7 @@ int Console_GetKey() {
             char filename[MAX_FILENAME_SIZE + 1];
             drawRectangle(0, 0, LCD_WIDTH_PX, LCD_HEIGHT_PX, COLOR_WHITE);
             if (get_filename(filename, ".xw")) {
-              if (console_changed == 0 || strcmp(session_filename, "session") == 0 ||
+              if ((!console_changed && (!edptr || !edptr->changed)) ||
                   confirm(lang ? "Session courante perdue?" : "Current session will be lost",
                           lang ? "F1: annul, F6: ok" : "F1: cancel, F6: ok") == KEY_CTRL_F6) {
                 Console_Init();

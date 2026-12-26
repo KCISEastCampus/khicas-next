@@ -78,7 +78,13 @@ int doTextArea(
     textArea *
         text); //returns 0 when user EXITs, 1 when allowEXE is true and user presses EXE, 2 when allowF1 is true and user presses F1.
 ustl::string merge_area(const ustl::vector<textElement> & v);
-void save_script(const char * filename, const ustl::string & s);
+struct storage_part {
+  const void * data;
+  size_t size;
+};
+bool write_storage_file(const char * filename, const storage_part * parts, int count);
+void report_save_error();
+bool save_script(const char * filename, const ustl::string & s);
 void add(textArea * edptr, const ustl::string & s);
 
 extern textArea * edptr;

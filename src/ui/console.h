@@ -24,7 +24,7 @@ int QRdisp(const char * text, const char * msg1 = "  Flash this to",
 #define MAX_FILENAME_SIZE 270
 #define DATAFOLDER "\\\\fls0\\@KHICAS"
 //#define CONSOLESTATEFILE (char*)DATAFOLDER"\\khicas.erd"
-void save_console_state_smem(const char * filename, bool dispqr);
+bool save_console_state_smem(const char * filename, bool dispqr);
 bool load_console_state_smem(const char * filename);
 int inputline(const char * msg1, const char * msg2, ustl::string & s, bool numeric, int ypos = 65);
 bool inputdouble(const char * msg1, double & d);

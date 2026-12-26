@@ -8,6 +8,7 @@
 #include <fxcg/serial.h>
 #include <fxcg/rtc.h>
 #include <fxcg/heap.h>
+#include <limits.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -463,7 +464,8 @@ int check_leave(textArea * text) {
       tmp += lang ? " a ete modifie!" : " was modified!";
       if (confirm(tmp.c_str(), lang ? "F1: sauvegarder,       F6: tant pis"
                                     : "F1: save,       F6: discard changes") == KEY_CTRL_F1) {
-        save_script(text->filename.c_str(), merge_area(text->elements));
+        if (!save_script(text->filename.c_str(), merge_area(text->elements)))
+          return 2;
         text->changed = false;
         return 1;
       }
@@ -1234,9 +1236,8 @@ int doTextArea(textArea * text) {
       return key;
     if (editable) {
       if (key == KEY_CTRL_CAPTURE) {
-        if (text->changed)
-          save_script(text->filename.c_str(), merge_area(text->elements));
-        text->changed = false;
+        if (text->changed && save_script(text->filename.c_str(), merge_area(text->elements)))
+          text->changed = false;
         continue;
       }
       if (key == KEY_CTRL_QUIT) {
@@ -1574,21 +1575,20 @@ int doTextArea(textArea * text) {
             if (err) // move cursor to the error line
               textline = err - 1;
           }
-          if (sres == 3) {
-            char filename[MAX_FILENAME_SIZE + 1];
-            if (get_filename(filename, ".py")) {
-              text->filename = filename;
-              sres = 2;
-            }
-          }
-          if (sres == 2) {
+          if (sres == 2 || sres == 3) {
             if (text->gr)
               confirm(lang == 1 ? "Tapez EXE puis sauvegardez" : "Type EXE then save",
                       lang == 1 ? "depuis le menu F6 item 11" : "from F6 menu item 11");
             else {
-              save_script(text->filename.c_str(), merge_area(v));
+              char filename[MAX_FILENAME_SIZE + 1];
+              if (sres == 3 && !get_filename(filename, ".py"))
+                continue;
+              if (!save_script(sres == 3 ? filename : text->filename.c_str(), merge_area(v)))
+                continue;
+              if (sres == 3)
+                text->filename = filename;
               text->changed = false;
-              char status[256];
+              char status[MAX_FILENAME_SIZE + 16];
               sprintf(status, lang ? "%s sauvegarde" : "%s saved", text->filename.c_str() + 7);
               DefineStatusMessage(status, 1, 0, 0);
               DisplayStatusArea();
@@ -1730,65 +1730,56 @@ void reload_edptr(const char * filename, textArea * edptr) {
   }
 }
 
-#if 0 // version that marks end of file with 0 0
-void save_script(const char * filename,const ustl::string & s){
-  unsigned short pFile[MAX_FILENAME_SIZE+1];
-  // create file in data folder (assumes data folder already exists)
-  Bfile_StrToName_ncpy(pFile, filename, strlen(filename)+1);
-  // even if it already exists, there's no problem,
-  // in the event that our file shrinks, we just let junk be at the end of
-  // the file (after two null bytes, of course).
-  int hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-  if(hFile < 0) {
-    // error. file does not exist yet. try creating it
-    // (data folder should exist already, as save_console_state_smem() should have been called before this function)
-    size_t size = 1;
-    Bfile_CreateEntry_OS(pFile, CREATEMODE_FILE, &size);
-    // now try opening
-    hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-    if(hFile < 0) return; // if it still fails, there's nothing we can do
+// Both formats carry a terminator, so replacing a longer file needs no destructive pre-delete.
+bool write_storage_file(const char * filename, const storage_part * parts, int count) {
+  if (!filename || !*filename || strlen(filename) > MAX_FILENAME_SIZE)
+    return false;
+  int size = 0;
+  for (int i = 0; i < count; ++i) {
+    if (parts[i].size > size_t(INT_MAX - size))
+      return false;
+    size += int(parts[i].size);
   }
-  Bfile_WriteFile_OS(hFile, s.c_str(), s.size());
-  char buf[2]={0,0};
-  Bfile_WriteFile_OS(hFile, buf, 2);
-  Bfile_CloseFile_OS(hFile);
-}
 
-#else // erase and recreate each time
+  unsigned short path[MAX_FILENAME_SIZE + 1];
+  Bfile_StrToName_ncpy(path, (const unsigned char *)filename, strlen(filename) + 1);
+  int handle = Bfile_OpenFile_OS(path, READWRITE);
+  if (handle < 0) {
+    if (Bfile_CreateEntry_OS(path, CREATEMODE_FILE, &size) < 0)
+      return false;
+    handle = Bfile_OpenFile_OS(path, READWRITE);
+    if (handle < 0)
+      return false;
+  }
 
-void save_script(const char * filename, const ustl::string & s) {
-  unsigned short pFile[MAX_FILENAME_SIZE + 1];
-  // create file in data folder (assumes data folder already exists)
-  Bfile_StrToName_ncpy(pFile, (const unsigned char *)filename, strlen(filename) + 1);
-  // even if it already exists, there's no problem,
-  // in the event that our file shrinks, we just let junk be at the end of
-  // the file (after two null bytes, of course).
-  int hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-  bool open = false;
-  if (hFile < 0) {
-  } else {
-    size_t old = Bfile_GetFileSize_OS(hFile);
-    if (old <= s.size())
-      open = true;
-    else {
-      Bfile_CloseFile_OS(hFile);
-      Bfile_DeleteEntry(pFile);
+  // Bfile_WriteFile_OS returns the new absolute file position on CG50.
+  int position = 0;
+  bool ok = true;
+  for (int i = 0; i < count; ++i) {
+    int length = int(parts[i].size);
+    if (length == 0)
+      continue;
+    position += length;
+    if (Bfile_WriteFile_OS(handle, parts[i].data, length) != position) {
+      ok = false;
+      break;
     }
   }
-  if (!open) {
-    // file does not exist yet. try creating it
-    // (data folder should exist already, as save_console_state_smem() should have been called before this function)
-    size_t size = 1;
-    Bfile_CreateEntry_OS(pFile, CREATEMODE_FILE, (int *)&size);
-    // now try opening
-    hFile = Bfile_OpenFile_OS(pFile, READWRITE); // Get handle
-    if (hFile < 0)
-      return; // if it still fails, there's nothing we can do
-  }
-  Bfile_WriteFile_OS(hFile, s.c_str(), s.size());
-  char buf[2] = {0, 0};
-  Bfile_WriteFile_OS(hFile, buf, 2);
-  Bfile_CloseFile_OS(hFile);
+  return Bfile_CloseFile_OS(handle) >= 0 && ok;
 }
 
-#endif
+void report_save_error() {
+  print_msg12(lang ? "Echec de sauvegarde" : "Save failed",
+              lang ? "Verifiez la memoire et reessayez" : "Check storage and retry");
+  Bdisp_PutDisp_DD();
+  OS_InnerWait_ms(1200);
+}
+
+bool save_script(const char * filename, const ustl::string & s) {
+  char end[2] = {0, 0};
+  storage_part parts[] = {{s.c_str(), s.size()}, {end, sizeof(end)}};
+  if (write_storage_file(filename, parts, 2))
+    return true;
+  report_save_error();
+  return false;
+}

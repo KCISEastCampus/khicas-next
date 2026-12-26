@@ -105,7 +105,7 @@ bool eqws(char * s, bool eval); // from main.cc, s must be at least GEN_PRINT_BU
 giac::gen eqw(const giac::gen & ge, bool editable);
 int run_script(const char * filename);
 void erase_script();
-void save(const char * fname); // save session
+bool save(const char * fname); // save session
 int restore_session(const char * fname);
 void displaylogo();
 int select_interpreter();
@@ -118,7 +118,7 @@ ustl::string khicas_state();
 void do_run(const char * s, giac::gen & g, giac::gen & ge);
 ustl::string last_ans();
 void run(const char * s, int do_logo_graph_eqw = 7);
-void save_session();
+bool save_session();
 void check_do_graph(giac::gen & ge, const giac::gen & gs, int do_logo_graph_eqw, GIAC_CONTEXT);
 bool textedit(char * s);
 bool textedit(char * s, int bufsize, bool OKparse, const giac::context * contextptr,
