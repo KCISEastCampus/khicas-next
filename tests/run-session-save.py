@@ -29,6 +29,8 @@ source = r"""
 using std::string;
 namespace ustl = std;
 namespace giac {
+  int cleared=0;
+  void clear_context(int){++cleared;}
   struct gen {
     int type = 1;
     std::vector<gen> * _VECTptr = nullptr;
@@ -48,7 +50,10 @@ const int MAX_FILENAME_SIZE=270, READWRITE=3, READ=0, CREATEMODE_FILE=1;
 const int KEY_CTRL_F1=1, KEY_CTRL_F6=6, CURSOR_DOWN=2, LINE_TYPE_INPUT=0;
 const int max_lines_saved=64;
 #undef LINE_MAX
-const int LINE_MAX=64;
+const int LINE_MAX=64, EDIT_LINE_MAX=2048, MAX_TEXTVIEWER_FILESIZE=65536, LINE_TYPE_OUTPUT=1;
+const int CONSOLE_NEW_LINE_SET=1, CONSOLE_MEM_ERR=-1, CONSOLE_SUCCEEDED=0;
+int shortRead=0, forcedSize=0;
+bool is_wchar(unsigned char ch) { return ch==0xe5; }
 int lang=0, contextptr=0, xcas_python_eval=0, mode=0, syntax=0, dconsole_mode=0;
 int console_changed=0, Last_Line=0, Current_Line=0, qr=0, errors=0, answer=KEY_CTRL_F1;
 int cpu_speed=0;
@@ -76,11 +81,11 @@ void do_run(char *s,gen&,gen&) {restored=s;}
 void add(textArea *p,const char *s) {p->elements=s;}
 void check_parse(const string&,int) {}
 string merge_area(const string &s) {return s;}
-void Console_Init() { for(auto &r:rows) r=console_line(); Current_Line=0; }
+int Console_Init() { for(auto &r:rows) r=console_line(); Current_Line=0; return 0; }
 void Console_Clear_EditLine() {}
 void Console_MoveCursor(int) {++Current_Line;}
-void Console_Input(const unsigned char *s) {lines[Current_Line]=(const char*)s;}
-void Console_NewLine(int,int) {++Current_Line;}
+int Console_Input(const unsigned char *s) {lines[Current_Line]=(const char*)s;return 0;}
+int Console_NewLine(int,int) {++Current_Line;return 1;}
 void Console_FMenu_Init() {}
 int confirm(const char*,const char*) {return answer;}
 void print_msg12(const char*,const char*) {++errors;}
@@ -125,8 +130,10 @@ int Bfile_WriteFile_OS(int h,const void* data,int n) {
   position+=n;
   return position;
 }
+int Bfile_GetFileSize_OS(int) {return forcedSize ? forcedSize : int(disk[name].size());}
 int Bfile_ReadFile_OS(int h,void *data,int n,int pos) {
   assert(active && h==7 && pos==-1);
+  if (shortRead) return n-1;
   if (size_t(position+n)>disk[name].size()) return -1;
   memcpy(data,disk[name].data()+position,n);
   position+=n;
@@ -149,6 +156,7 @@ for unit, signature in [
     (editor, "int check_leave("),
     (console, "string replace_html5("),
     (console, "bool save_console_state_smem("),
+    (console, "static bool session_layout("),
     (console, "bool load_console_state_smem("),
     (main, "static bool write_session_file("),
     (main, "bool save("),
@@ -198,7 +206,42 @@ void retry() {
   assert(Current_Line==2 && lines[0]=="a:=7" && lines[1]=="one\ntwo");
   assert(rows[0].start_col==2 && rows[1].type==1 && rows[1].readonly==1);
 }
+void invalid(const string &bytes) {
+  reset(None);
+  disk[session]=bytes;
+  restored="live";lines[0]="current";auto count=cleared;
+  assert(!load_console_state_smem(session.c_str()));
+  assert(!active && errors==1 && count==cleared && restored=="live");
+  assert(area.changed && area.elements=="print(7)\n" && console_changed);
+  assert(rows[0].str==input && lines[0]=="current" && string(session_filename)=="session");
+  shortRead=forcedSize=0;
+}
 int main() {
+  reset(None); assert(save_session());
+  string good=disk[session];
+  int state,scriptLength;
+  memcpy(&state,good.data(),4);
+  memcpy(&scriptLength,good.data()+4+state,4);
+  int history=state+scriptLength+8;
+  for(size_t i=0;i<good.size();++i) invalid(good.substr(0,i));
+  for(int value : {-1,0x7fffffff}) {
+    for(int pos : {0,4+state}) {
+      auto bad=good;memcpy(&bad[pos],&value,4);invalid(bad);
+    }
+    forcedSize=value;invalid(good);
+  }
+  for(int pos : {history,history+2,history+4,history+5}) {
+    auto bad=good;bad[pos]=bad[pos+1]=char(255);invalid(bad);
+  }
+  {auto bad=good;bad[history+6+3]=char(0xe5);invalid(bad);}
+  shortRead=1;invalid(good);
+  reset(None);disk[session]=good;fault=Close;
+  int prior=cleared;assert(!load_console_state_smem(session.c_str()) && cleared==prior && !active);
+  reset(None);edptr=nullptr;assert(save_session());edptr=&area;
+  assert(load_console_state_smem(session.c_str()) && area.elements.empty());
+  reset(None);disk[session]=good+"unused tail";
+  assert(load_console_state_smem(session.c_str()) && Current_Line==2 && lines[1]=="one\ntwo");
+  puts("PASS: truncated session at every byte, section bounds, short reads, close, empty script and legacy tail");
   for (Fault f:{Open,Create,Reopen,Close}) {
     reset(f);
     assert(!MENU_save() && errors==1 && !qr);

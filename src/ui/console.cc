@@ -857,13 +857,16 @@ int run_session(int start = 0) {
   for (int i = start; i < Last_Line; ++i) {
     if (Line[i].type == LINE_TYPE_INPUT)
       v.push_back((const char *)Line[i].str);
-    console_free(Line[i].str);
+    if (Line[i].str != Edit_Line)
+      console_free(Line[i].str);
     Line[i].str = 0;
     Line[i].readonly = 0;
     Line[i].type = LINE_TYPE_INPUT;
     Line[i].start_col = 0;
     Line[i].disp_len = 0;
   }
+  if (Line[Last_Line].str && Line[Last_Line].str != Edit_Line)
+    console_free(Line[Last_Line].str);
   Line[Last_Line].str = 0;
   Last_Line = start;
   if (start < Start_Line)
@@ -908,34 +911,77 @@ int run_session(int start = 0) {
   return 0;
 }
 
+// The file is native-endian and fields need not be aligned. Check every span
+// before parsing commands, replacing the editor, or changing the live session.
+static bool session_layout(const char * data, int size, int & state, int & script, int & history) {
+  if (size < 11)
+    return false;
+  memcpy(&state, data, sizeof(state));
+  if (state <= 0 || state > size - 10 || memchr(data + 4, 0, state))
+    return false;
+  memcpy(&script, data + 4 + state, sizeof(script));
+  if (script < 0 || script > size - 10 - state || memchr(data + 8 + state, 0, script))
+    return false;
+  history = 8 + state + script;
+  int pos = history;
+  for (int row = 0; row <= LINE_MAX; ++row) {
+    unsigned short length, column;
+    if (size - pos < 2)
+      return false;
+    memcpy(&length, data + pos, 2);
+    pos += 2;
+    if (!length)
+      return true; // A blank edit row or the sentinel. Old files can have stale trailing bytes.
+    if (length >= EDIT_LINE_MAX || size - pos < 4 + length)
+      return false;
+    memcpy(&column, data + pos, 2);
+    if (column > length || (unsigned char)data[pos + 2] > LINE_TYPE_OUTPUT ||
+        (unsigned char)data[pos + 3] > 1 || memchr(data + pos + 4, 0, length))
+      return false;
+    for (int col = 0; col < length; ++col)
+      if (is_wchar((unsigned char)data[pos + 4 + col]) && ++col >= length)
+        return false;
+    pos += 4 + length;
+  }
+  return false;
+}
+
 bool load_console_state_smem(const char * filename) {
-  //cout << filename << '\n';
+  if (!filename || !*filename || strlen(filename) > MAX_FILENAME_SIZE)
+    return false;
   unsigned short pFile[MAX_FILENAME_SIZE + 1];
   Bfile_StrToName_ncpy(pFile, (const unsigned char *)filename, strlen(filename) + 1);
-  int hf = Bfile_OpenFile_OS(pFile, READ); // Get handle
-  // cout << hf << endl << "f:" << filename << endl; Console_Disp();
+  int hf = Bfile_OpenFile_OS(pFile, READ);
   if (hf < 0) {
-    print_msg12("unable to read", "-2");
-    //cout << "unable to read -2\n";
-    return false; // nothing to load
-  }
-  // int Bfile_ReadFile(int HANDLE,void *buf,int size,int readpos);
-  // read variables and modes
-  int L = 0;
-  if (Bfile_ReadFile_OS(hf, &L, sizeof(L), -1) != sizeof(L) || L == 0) {
-    print_msg12("unable to read", "-1");
-    Bfile_CloseFile_OS(hf);
+    print_msg12("unable to read", "session");
     return false;
   }
-  char BUF[L + 4];
-  BUF[1] = BUF[0] = '/'; // avoid trying python compat.
+  int size = Bfile_GetFileSize_OS(hf);
+  // One bounded snapshot prevents a second read failing after clear_context.
+  // Allow independent state and script sections plus a full console.
+  const int limit = 10 + 2 * (MAX_TEXTVIEWER_FILESIZE) + LINE_MAX * (EDIT_LINE_MAX + 6);
+  char * data = size >= 11 && size <= limit ? (char *)malloc(size + 1) : 0;
+  int state = 0, script = 0, history = 0;
+  bool ok = data && Bfile_ReadFile_OS(hf, data, size, -1) == size;
+  if (Bfile_CloseFile_OS(hf) < 0 || !ok || !session_layout(data, size, state, script, history)) {
+    free(data);
+    print_msg12("unable to read", "invalid session");
+    return false;
+  }
+  if (script && !edptr) {
+    edptr = new textArea;
+    if (!edptr) {
+      free(data);
+      print_msg12("unable to read", "memory");
+      return false;
+    }
+  }
+  // Reuse the length fields as prefix and terminator, without another large buffer.
+  char * BUF = data + 1;
+  BUF[0] = BUF[1] = '/';
   BUF[2] = '\n';
-  if (Bfile_ReadFile_OS(hf, BUF + 3, L, -1) != L) {
-    print_msg12("unable to read", "0");
-    Bfile_CloseFile_OS(hf);
-    return false;
-  }
-  BUF[L + 3] = 0;
+  BUF[3 + state] = 0;
+  giac::clear_context(contextptr);
   giac::gen g, ge;
   dconsole_mode = 0;
   xcas_mode(contextptr) = python_compat(contextptr) = 0;
@@ -945,73 +991,50 @@ bool load_console_state_smem(const char * filename) {
   do_run((char *)BUF, g, ge);
   giac::angle_radian(giac::angle_radian(contextptr), giac::context0);
   dconsole_mode = 1;
-  // read script
-  if (Bfile_ReadFile_OS(hf, &L, sizeof(L), -1) != sizeof(L)) {
-    print_msg12("unable to read", "1");
-    Bfile_CloseFile_OS(hf);
+  if (edptr) {
+    char * bufscript = data + 8 + state;
+    char first = data[history];
+    data[history] = 0;
+    edptr->elements.clear();
+    edptr->clipline = -1;
+    edptr->filename = "\\\\fls0\\" + remove_path0(giac::remove_extension(filename)) + ".py";
+    edptr->editable = true;
+    edptr->changed = false;
+    edptr->python = python_compat(contextptr);
+    edptr->y = edptr->line = edptr->pos = 0;
+    add(edptr, bufscript);
+    data[history] = first;
+  }
+  if (Console_Init() == CONSOLE_MEM_ERR) {
+    free(data);
+    print_msg12("unable to read", "memory");
     return false;
   }
-  if (L > 0) {
-    char bufscript[L + 1];
-    if (Bfile_ReadFile_OS(hf, bufscript, L, -1) != L) {
-      Bfile_CloseFile_OS(hf);
-      print_msg12("unable to read", "2");
+  Console_Clear_EditLine();
+  for (int pos = history;;) {
+    unsigned short length, column;
+    memcpy(&length, data + pos, 2);
+    if (!length)
+      break;
+    memcpy(&column, data + pos + 2, 2);
+    unsigned char type = data[pos + 4], readonly = data[pos + 5];
+    pos += 6;
+    char next = data[pos + length];
+    data[pos + length] = 0;
+    if (Console_Input((const unsigned char *)(data + pos)) != CONSOLE_SUCCEEDED ||
+        Console_NewLine(LINE_TYPE_INPUT, 1) != CONSOLE_NEW_LINE_SET) {
+      free(data);
+      print_msg12("unable to read", "history");
       return false;
     }
-    bufscript[L] = 0;
-    if (edptr == 0)
-      edptr = new textArea;
-    if (edptr) {
-      edptr->elements.clear();
-      edptr->clipline = -1;
-      edptr->filename = "\\\\fls0\\" + remove_path0(giac::remove_extension(filename)) + ".py";
-      //cout << "script " << edptr->filename << endl;
-      edptr->editable = true;
-      edptr->changed = false;
-      edptr->python = python_compat(contextptr);
-      edptr->elements.clear();
-      edptr->y = 0;
-      add(edptr, bufscript);
-      edptr->line = 0;
-      //edptr->line=edptr->elements.size()-1;
-      edptr->pos = 0;
-    }
+    pos += length;
+    data[pos] = next;
+    console_line & cur = Line[Current_Line - 1];
+    cur.type = type;
+    cur.readonly = readonly;
+    cur.start_col = column;
   }
-  // read console state
-  // insure parse messages are cleared
-  Console_Init();
-  //print_msg12("load console","1");
-  Console_Clear_EditLine();
-  for (int pos = 0;; ++pos) {
-    unsigned short int l, curs;
-    unsigned char type, readonly;
-    if (Bfile_ReadFile_OS(hf, &l, sizeof(l), -1) != sizeof(l) || l == 0)
-      break;
-    if (Bfile_ReadFile_OS(hf, &curs, sizeof(curs), -1) != sizeof(curs))
-      break;
-    if (Bfile_ReadFile_OS(hf, &type, sizeof(type), -1) != sizeof(type))
-      break;
-    if (Bfile_ReadFile_OS(hf, &readonly, sizeof(readonly), -1) != sizeof(readonly))
-      break;
-    char buf[l + 1];
-    buf[l] = 0;
-    if (Bfile_ReadFile_OS(hf, buf, l, -1) != l)
-      break;
-    // ok line ready in buf
-    while (Line[Current_Line].readonly)
-      Console_MoveCursor(CURSOR_DOWN);
-    Console_Input((const unsigned char *)buf);
-    Console_NewLine(LINE_TYPE_INPUT, 1);
-#if 1
-    if (Current_Line > 0) {
-      console_line & cur = Line[Current_Line - 1];
-      cur.type = type;
-      cur.readonly = readonly;
-      cur.start_col += curs;
-    }
-#endif
-  }
-  Bfile_CloseFile_OS(hf);
+  free(data);
   // print_msg12("load console","2");
   console_changed = 0;
 #if 1
@@ -1255,9 +1278,10 @@ int Console_MoveCursor(int direction) {
     if ((Cursor.y > 0) || (Start_Line > 0)) {
       //If the current line is not read-only, then Edit_Line copy to the current line.
       if (!Line[Current_Line].readonly) {
-        if ((Line[Current_Line].str =
-                 (unsigned char *)console_malloc(strlen((const char *)Edit_Line) + 1)) == NULL)
+        unsigned char * saved = (unsigned char *)console_malloc(strlen((const char *)Edit_Line) + 1);
+        if (!saved)
           return CONSOLE_MEM_ERR;
+        Line[Current_Line].str = saved;
         strcpy((char *)Line[Current_Line].str, (const char *)Edit_Line);
         Line[Current_Line].disp_len = Console_GetDispLen(Line[Current_Line].str);
         Line[Current_Line].type = LINE_TYPE_INPUT;
@@ -1320,9 +1344,10 @@ int Console_MoveCursor(int direction) {
         (Start_Line + LINE_DISP_MAX - 1 < Last_Line)) {
       //If the current line is not read-only, then Edit_Line copy to the current line.
       if (!Line[Current_Line].readonly) {
-        if ((Line[Current_Line].str =
-                 (unsigned char *)console_malloc(strlen((const char *)Edit_Line) + 1)) == NULL)
+        unsigned char * saved = (unsigned char *)console_malloc(strlen((const char *)Edit_Line) + 1);
+        if (!saved)
           return CONSOLE_MEM_ERR;
+        Line[Current_Line].str = saved;
         strcpy((char *)Line[Current_Line].str, (const char *)Edit_Line);
         Line[Current_Line].disp_len = Console_GetDispLen(Line[Current_Line].str);
         Line[Current_Line].type = LINE_TYPE_INPUT;
@@ -1540,34 +1565,28 @@ int Console_NewLine(int pre_line_type, int pre_line_readonly) {
   int i;
 
   if (strlen((const char *)Edit_Line) || Line[Current_Line].type == LINE_TYPE_OUTPUT) {
-    //Èç¹ûÒÑ¾­ÊÇËùÄÜ´æ´¢µÄ×îºóÒ»ÐÐ£¬ÔòÉ¾³ýµÚÒ»ÐÐ¡£
-    //If this is the last line we can store, delete the first line.
-    if (Last_Line == LINE_MAX - 1) {
-      for (i = 0; i < Last_Line; i++) {
-        Line[i].disp_len = Line[i + 1].disp_len;
-        Line[i].readonly = Line[i + 1].readonly;
-        Line[i].start_col = Line[i + 1].start_col;
-        Line[i].str = Line[i + 1].str;
-        Line[i].type = Line[i + 1].type;
-      }
-      Last_Line--;
-
-      if (Start_Line > 0)
-        Start_Line--;
-    }
-
-    if (Line[Last_Line].type == LINE_TYPE_OUTPUT && strlen((const char *)Edit_Line) == 0)
-      Console_Output((const unsigned char *)"Done");
-
-    //Edit_Line copy the contents to the last line.
-
-    if ((Line[Last_Line].str =
-             (unsigned char *)console_malloc(strlen((const char *)Edit_Line) + 1)) == NULL)
-      return CONSOLE_MEM_ERR;
-    strcpy((char *)Line[Last_Line].str, (const char *)Edit_Line);
-
-    if ((Line[Last_Line].disp_len = Console_GetDispLen(Line[Last_Line].str)) == CONSOLE_ARG_ERR)
+    // Prepare the owned copy before evicting anything. The editable row is borrowed.
+    const unsigned char * text = *Edit_Line ? Edit_Line : (const unsigned char *)"Done";
+    int width = Console_GetDispLen(text);
+    if (width == CONSOLE_ARG_ERR)
       return CONSOLE_ARG_ERR;
+    unsigned char * copy = (unsigned char *)console_malloc(strlen((const char *)text) + 1);
+    if (!copy)
+      return CONSOLE_MEM_ERR;
+    strcpy((char *)copy, (const char *)text);
+    if (Last_Line == LINE_MAX - 1) {
+      if (Line[0].str && Line[0].str != Edit_Line)
+        console_free(Line[0].str);
+      for (i = 0; i < Last_Line; ++i)
+        Line[i] = Line[i + 1];
+      --Last_Line;
+      if (Start_Line > 0)
+        --Start_Line;
+    }
+    if (Line[Last_Line].str && Line[Last_Line].str != Edit_Line)
+      console_free(Line[Last_Line].str);
+    Line[Last_Line].str = copy;
+    Line[Last_Line].disp_len = width;
     Line[Last_Line].type = pre_line_type;
     Line[Last_Line].readonly = pre_line_readonly;
     Line[Last_Line].start_col = 0;
@@ -1599,13 +1618,16 @@ int Console_NewLine(int pre_line_type, int pre_line_readonly) {
 void Console_Insert_Line() {
   if (Last_Line >= LINE_MAX - 1)
     return;
+  unsigned char * inserted = (unsigned char *)console_malloc(2);
+  if (!inserted)
+    return;
   for (int i = Last_Line; i >= Current_Line; --i) {
     Line[i + 1] = Line[i];
   }
   ++Last_Line;
   int i = Current_Line;
   console_line & l = Line[i];
-  l.str = (unsigned char *)console_malloc(2);
+  l.str = inserted;
   strcpy((char *)l.str, "0");
   l.type = Line[i + 1].type == LINE_TYPE_INPUT ? LINE_TYPE_OUTPUT : LINE_TYPE_INPUT;
   l.start_col = 0;
@@ -2216,9 +2238,13 @@ const char * keytostring(int key, int keyflag) {
 
 int Console_Eval(const char * buf) {
   int start = Current_Line;
-  console_free(Line[start].str);
-  Line[start].str = (unsigned char *)console_malloc(strlen(buf) + 1);
-  strcpy((char *)Line[start].str, buf);
+  unsigned char * replacement = (unsigned char *)console_malloc(strlen(buf) + 1);
+  if (!replacement)
+    return CONSOLE_MEM_ERR;
+  strcpy((char *)replacement, buf);
+  if (Line[start].str && Line[start].str != Edit_Line)
+    console_free(Line[start].str);
+  Line[start].str = replacement;
   run_session(start);
   int move_line = Last_Line - start;
   for (int i = 0; i < move_line; i++)
@@ -2602,11 +2628,9 @@ int Console_GetKey() {
               if ((!console_changed && (!edptr || !edptr->changed)) ||
                   confirm(lang ? "Session courante perdue?" : "Current session will be lost",
                           lang ? "F1: annul, F6: ok" : "F1: cancel, F6: ok") == KEY_CTRL_F6) {
-                giac::clear_context(
-                    contextptr); // giac::_restart(giac::gen(giac::vecteur(0),giac::_SEQ__VECT),contextptr);
-                restore_session(filename);
-                strcpy(session_filename, remove_path0(giac::remove_extension(filename)).c_str());
-                // reload_edptr(session_filename,edptr);
+                ustl::string name(remove_path0(giac::remove_extension(filename)));
+                if (load_console_state_smem((ustl::string("\\\\fls0\\") + name + ".xw").c_str()))
+                  strcpy(session_filename, name.c_str());
               }
             }
             break;
